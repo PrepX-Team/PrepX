@@ -1,0 +1,20 @@
+<div class="row g-3">
+    {% for card in recommendations %}
+    <div class="col-md-6">
+        <article class="card h-100 p-4">
+            <span class="section-kicker">{{ card.label }} &middot; {{ card.topic.subject.name }}</span>
+            <h3 class="h5 my-2">{{ card.topic.name }}</h3>
+            {% if card.metric %}<small class="text-secondary mb-2">{{ card.metric.accuracy }}% average accuracy across {{ card.metric.attempts }} attempt{{ card.metric.attempts|pluralize }}</small>{% endif %}
+            <p>{{ card.prompt }}</p>
+            <div class="d-flex align-items-center flex-wrap gap-3 mt-auto">
+                {% if card.test_number %}<a class="btn btn-primary" href="{% url 'practice_instructions' card.topic.pk card.test_number %}">Practice Test {{ card.test_number }}</a>{% endif %}
+                {% if card.result_id %}<a href="{% url 'result_detail' card.result_id %}">Review last result</a>{% endif %}
+            </div>
+        </article>
+    </div>
+    {% empty %}
+    <div class="col"><div class="card p-4">Complete a practice test to get personalized revision tips.
+        <a class="mt-2" href="{% url 'practice_home' %}">Browse practice topics</a>
+    </div></div>
+    {% endfor %}
+</div>

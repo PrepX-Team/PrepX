@@ -1,7 +1,9 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.db.models import Q
 from django.core.paginator import Paginator
-from django.http import HttpResponseForbidden
+from django.http import HttpResponseBadRequest, HttpResponseForbidden
+from django.views.decorators.http import require_POST
+from core.validation import question_filters
 from accounts.decorators import role_required
 from .models import Question
 from .forms import QuestionForm
@@ -37,12 +39,9 @@ def question_list(request):
     user = request.user
 
     if user.role == 'admin':
-        qs = Question.objects.filter(is_active=True)
+        qs = Question.objects.filter(is_active=True, subject__is_active=True, topic__is_active=True)
     else:
-        qs = Question.objects.filter(
-            Q(is_global=True) | Q(created_by=user),
-            is_active=True
-        )
+        qs = Question.available_to_teacher(user)
 
     qs = qs.select_related('subject', 'topic', 'created_by')
 
@@ -57,14 +56,10 @@ def question_list(request):
             Q(explanation__icontains=search)
         )
 
-    if subject_id:
-        qs = qs.filter(subject_id=subject_id)
-
-    if topic_id:
-        qs = qs.filter(topic_id=topic_id)
-
-    if difficulty:
-        qs = qs.filter(difficulty_level=difficulty)
+    try:
+        qs = qs.filter(**question_filters(request.GET))
+    except ValueError:
+        return HttpResponseBadRequest('Invalid question filter.')
 
     paginator = Paginator(qs, 10)
     page_obj = paginator.get_page(request.GET.get('page'))
@@ -87,7 +82,6 @@ def edit_question(request, pk):
     question = get_object_or_404(Question, pk=pk)
 
     if request.user.role == 'teacher' and question.created_by_id != request.user.id:
-        from django.http import HttpResponseForbidden
         return HttpResponseForbidden("You cannot edit another teacher's question.")
 
     form = QuestionForm(request.POST or None, instance=question)
@@ -99,11 +93,11 @@ def edit_question(request, pk):
 
 
 @role_required('admin', 'teacher')
+@require_POST
 def delete_question(request, pk):
     question = get_object_or_404(Question, pk=pk)
 
     if request.user.role == 'teacher' and question.created_by_id != request.user.id:
-        from django.http import HttpResponseForbidden
         return HttpResponseForbidden("You cannot delete another teacher's question.")
 
     question.is_active = False
@@ -112,13 +106,14 @@ def delete_question(request, pk):
 
 @role_required('admin', 'teacher', 'student')
 def question_detail(request, pk):
-    question = get_object_or_404(Question, pk=pk, is_active=True)
+    question = get_object_or_404(Question, pk=pk, is_active=True, subject__is_active=True, topic__is_active=True)
     user = request.user
 
     # Enforce the same visibility rule as the list view, at the object level too
     is_visible = (
         user.role == 'admin'
-        or (user.role == 'teacher' and (question.is_global or question.created_by_id == user.id))
+        or (user.role == 'teacher' and ((question.is_global and question.status == 'approved') or
+                                        (not question.is_global and question.created_by_id == user.id)))
         or (user.role == 'student' and question.is_global and question.status == 'approved')
     )
     if not is_visible:

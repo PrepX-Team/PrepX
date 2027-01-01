@@ -4,20 +4,19 @@ import csv
 from decimal import Decimal
 from io import BytesIO, StringIO
 
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from results.services import (
     get_conducted_exam_leaderboard,
     get_conducted_exam_summary,
 )
-from .models import ConductedExamAnswer
 
 
 HEADERS = (
     'Rank', 'Student', 'Username', 'Joined At', 'Submitted At',
     'Status', 'Score', 'Total Marks', 'Accuracy (%)',
-    'Time Taken', 'Violations',
+    'Time Taken', 'Violations', 'Score (%)',
 )
 
 
@@ -28,33 +27,15 @@ def build_exam_report(exam):
     participants = [item['participant'] for item in leaderboard]
     total_questions = exam.exam_questions.count()
     total_possible_marks = sum(
-        (question.marks or Decimal('0')
+        (question.paper_marks
          for question in exam.exam_questions.all()),
         Decimal('0'),
     )
-
-    correct_counts = {
-        row['participant_id']: row['correct']
-        for row in (
-            ConductedExamAnswer.objects
-            .filter(
-                participant_id__in=[p.pk for p in participants],
-                is_correct=True,
-            )
-            .values('participant_id')
-            .annotate(correct=Count('pk'))
-        )
-    }
 
     rows = []
     for item in leaderboard:
         participant = item['participant']
         student = participant.student
-        correct = correct_counts.get(participant.pk, 0)
-        accuracy = (
-            round(Decimal(correct) * 100 / total_questions, 2)
-            if total_questions else None
-        )
         rows.append({
             'rank': item['rank'],
             'student': student.get_full_name() or student.username,
@@ -64,7 +45,8 @@ def build_exam_report(exam):
             'status': participant.get_status_display(),
             'score': participant.score,
             'total_marks': participant.total_marks,
-            'accuracy': accuracy,
+            'accuracy': item['accuracy'],
+            'score_percentage': item['score_percentage'],
             'time_taken': item['time_taken'],
             'violations': participant.violation_count,
         })
@@ -77,7 +59,6 @@ def build_exam_report(exam):
         'total_students': summary['students'],
         'total_questions': total_questions,
         'total_possible_marks': total_possible_marks,
-        'correct_counts': correct_counts,
         'rows': rows,
     }
 
@@ -111,6 +92,7 @@ def _export_rows(report):
             row['accuracy'],
             row['time_taken'],
             row['violations'],
+            row['score_percentage'],
         ]
 
 
@@ -135,7 +117,7 @@ def export_excel(report):
 
     for row in _export_rows(report):
         values = list(row)
-        for index in (6, 7, 8):
+        for index in (6, 7, 8, 11):
             if values[index] is not None:
                 values[index] = float(values[index])
         sheet.append(values)
@@ -146,14 +128,14 @@ def export_excel(report):
         cell.font = Font(bold=True, color='FFFFFF')
         cell.alignment = Alignment(vertical='center', wrap_text=True)
 
-    widths = [9, 30, 24, 24, 24, 20, 15, 15, 17, 20, 14]
+    widths = [9, 30, 24, 24, 24, 20, 15, 15, 17, 20, 14, 15]
     for index, width in enumerate(widths, start=1):
         sheet.column_dimensions[get_column_letter(index)].width = width
 
     for row in sheet.iter_rows(min_row=2):
         for cell in row:
             cell.alignment = Alignment(vertical='center', wrap_text=True)
-        for index in (6, 7, 8):
+        for index in (6, 7, 8, 11):
             row[index].number_format = '0.00'
 
     sheet.row_dimensions[1].height = 30
@@ -163,3 +145,38 @@ def export_excel(report):
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()
+
+
+def report_charts(exam, leaderboard):
+    """Use the same submissions and score percentages as the ranked report."""
+    ids = [item['participant'].pk for item in leaderboard]
+    scores = [item['score_percentage'] for item in leaderboard if item['score_percentage'] is not None]
+    bands = ['Below 0%', '0-<20%', '20-<40%', '40-<60%', '60-<80%', '80-100%']
+    counts = [0] * len(bands)
+    for score in scores:
+        index = 0 if score < 0 else min(5, 1 + int(score // 20))
+        counts[index] += 1
+
+    questions = []
+    if ids:
+        rows = exam.exam_questions.annotate(correct=Count(
+            'student_answers', filter=Q(student_answers__participant_id__in=ids,
+                                        student_answers__is_correct=True),
+        )).order_by('question_order')
+        questions = [
+            {'label': f'Q{row.question_order}', 'value': round(100 * row.correct / len(ids), 2),
+             'detail': f'{row.correct} of {len(ids)} correct'}
+            for row in rows
+        ]
+    return [
+        {
+            'title': 'Score distribution', 'kind': 'distribution', 'unit': 'students',
+            'caption': 'Number of submissions in each score range',
+            'points': [{'label': band, 'value': n} for band, n in zip(bands, counts)] if scores else [],
+        },
+        {
+            'title': 'Question accuracy', 'kind': 'bar', 'unit': '%', 'maximum': 100,
+            'caption': 'Correct answers as a share of all submissions',
+            'points': questions,
+        },
+    ]

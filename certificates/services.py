@@ -1,6 +1,9 @@
 """Certificate rules: complete practice tests 1 to 10 for one topic."""
 
+from django.db import transaction
 from django.db.models import Max
+
+from notifications.services import Notification, notify
 
 from core.constants import MIN_TEST_NUMBER, MAX_TEST_NUMBER
 from exams.models import ExamAttempt
@@ -30,6 +33,7 @@ def eligible_completion(student, topic):
     return max(dates.values())
 
 
+@transaction.atomic
 def issue_if_eligible(student, topic):
     completed_at = eligible_completion(student, topic)
     if completed_at is None:
@@ -40,6 +44,9 @@ def issue_if_eligible(student, topic):
         topic=topic,
         defaults={'completed_at': completed_at},
     )
+    if created:
+        notify(student, Notification.Kind.CERTIFICATE,
+               f'You earned your certificate for {topic.name}.', 'certificate_list')
     return certificate
 
 

@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+{% block title %} | {{ user.get_role_display }} dashboard{% endblock %}
+{% block content %}
+<div class="dashboard-page">
+    <div class="dashboard-topline">
+        <span><span class="status-dot"></span> {{ user.get_role_display|upper }} WORKSPACE</span>
+        <span class="dashboard-date">{% now "l, d F Y" %}</span>
+    </div>
+    <section class="dashboard-hero" aria-labelledby="dashboard-title">
+        <div class="hero-content">
+            <span class="hero-eyebrow">WELCOME, {{ user.first_name|default:user.username|upper }}</span>
+            {% block hero %}{% endblock %}
+        </div>
+        <div class="hero-art" aria-hidden="true">
+            <span class="orbit orbit-one"></span><span class="orbit orbit-two"></span>
+            <span class="hero-art-core"><i class="bi {% if user.role == 'teacher' %}bi-easel2{% else %}bi-shield-check{% endif %}"></i></span>
+            <span class="hero-art-spark spark-one">&#10022;</span><span class="hero-art-spark spark-two">&#10023;</span>
+        </div>
+    </section>
+    <div class="section-heading"><div><span class="section-kicker">AT A GLANCE</span><h2>{% block summary %}{% endblock %}</h2></div></div>
+    <div class="row g-3 metric-grid">{% block metrics %}{% endblock %}</div>
+    <div class="section-heading">
+        <div><span class="section-kicker">STATUS</span><h2>Exams and activity</h2></div>
+        {% if user.role == 'teacher' %}<a href="{% url 'teacher_exam_list' %}">Manage all exams</a>{% endif %}
+    </div>
+    <div class="exam-totals card">
+        {% for status, count in exam_counts.items %}
+        {% if user.role == 'teacher' %}<a href="{% url 'teacher_exam_list' %}?status={{ status }}">{% else %}<div>{% endif %}
+            <span class="status-dot {{ status }}"></span>{{ status|capfirst }} <strong>{{ count }}</strong>
+        {% if user.role == 'teacher' %}</a>{% else %}</div>{% endif %}
+        {% endfor %}
+    </div>
+    <div class="row g-3 mt-0">
+        <div class="col-xl-6"><section class="card activity-panel h-100">{% block activity %}{% endblock %}</section></div>
+        <div class="col-xl-6">
+            <section class="card activity-panel h-100">
+                <div class="panel-heading">
+                    <h3 class="h5 m-0">Open feedback ({{ open_feedback }})</h3>
+                    <a href="{% url 'feedback_list' %}?status=open">View queue</a>
+                </div>
+                {% for report in recent_feedback %}
+                <a class="activity-item" href="{% url 'feedback_detail' report.pk %}">
+                    <span><strong>{{ report.get_category_display }}</strong><small>{{ report.message|truncatechars:65 }}</small></span>
+                    <small>{{ report.created_at|date:"j M" }}</small>
+                </a>
+                {% empty %}
+                <p class="text-secondary">No new reports to review.</p>
+                <a href="{% url 'feedback_list' %}">Browse feedback history</a>
+                {% endfor %}
+            </section>
+        </div>
+    </div>
+    <div class="section-heading"><div><span class="section-kicker">SHORTCUTS</span><h2>Quick actions</h2></div></div>
+    <div class="row g-3 action-grid">{% block actions %}{% endblock %}</div>
+</div>
+{% endblock %}

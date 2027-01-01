@@ -113,6 +113,12 @@ class TeacherReportingTests(TestCase):
             [row['username'] for row in report['rows']],
         )
 
+    def test_charts_include_negative_scores_and_exclude_unfinished_participants(self):
+        response = self.client.get(reverse('teacher_previous_exam_monitor', args=[self.exam.pk]))
+        distribution, accuracy = response.context['charts']
+        self.assertEqual([point['value'] for point in distribution['points']], [1, 0, 1, 0, 0, 0])
+        self.assertEqual([point['value'] for point in accuracy['points']], [50, 0])
+
     def test_csv_contains_correct_fields_and_order(self):
         response = self.client.get(
             reverse('teacher_previous_exam_csv', args=[self.exam.pk])
@@ -123,6 +129,8 @@ class TeacherReportingTests(TestCase):
         self.assertEqual(rows[1][0], '1')
         self.assertEqual(rows[1][8], '50.00')
         self.assertEqual(rows[2][6], '-1.00')
+        self.assertEqual(rows[1][11], '20.00')
+        self.assertEqual(rows[2][11], '-20.00')
         self.assertEqual(len(rows), 3)
 
     def test_excel_has_real_numeric_cells(self):
@@ -136,6 +144,8 @@ class TeacherReportingTests(TestCase):
         self.assertEqual(sheet['A2'].value, 1)
         self.assertEqual(sheet['I2'].value, 50)
         self.assertEqual(sheet['G3'].value, -1)
+        self.assertEqual(sheet['L2'].value, 20)
+        self.assertEqual(sheet['L3'].value, -20)
         workbook.close()
 
     def test_pdf_is_generated_for_completed_exam(self):

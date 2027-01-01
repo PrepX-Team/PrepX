@@ -1,0 +1,22 @@
+<div class="auth-field">
+    <label for="{{ field.id_for_label }}">{{ label|default:field.label }}</label>
+    {% if field.field.widget.input_type == 'password' %}
+        <div class="auth-password">
+            {{ field }}
+            {% include 'accounts/password_toggle.html' with input_id=field.id_for_label %}
+        </div>
+    {% else %}
+        {{ field }}
+    {% endif %}
+    {{ field.errors }}
+    {% if field.help_text %}
+        {% if field.name == 'password1' or field.name == 'new_password1' %}
+            <details class="auth-help" {% if field.errors %}open{% endif %}>
+                <summary>Password requirements</summary>
+                <div id="{{ field.auto_id }}_helptext">{{ field.help_text|safe }}</div>
+            </details>
+        {% else %}
+            <span class="visually-hidden" id="{{ field.auto_id }}_helptext">{{ field.help_text|safe }}</span>
+        {% endif %}
+    {% endif %}
+</div>

@@ -1,0 +1,16 @@
+<template id="question-delete-form">
+    <form method="post" class="d-inline" onsubmit="return confirm('Deactivate this question?')">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline-danger btn-sm">
+            <i class="bi bi-trash"></i> Delete
+        </button>
+    </form>
+</template>
+<script>
+    // Upgrade the existing question-bank actions without changing the filter template.
+    document.querySelectorAll('main a[href$="/delete/"]').forEach(link => {
+        const form = document.getElementById('question-delete-form').content.firstElementChild.cloneNode(true);
+        form.action = link.href;
+        link.replaceWith(form);
+    });
+</script>

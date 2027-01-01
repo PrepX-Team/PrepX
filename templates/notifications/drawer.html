@@ -1,0 +1,24 @@
+<section class="offcanvas offcanvas-end" id="notification-drawer" tabindex="-1" aria-labelledby="notice-title">
+    <div class="offcanvas-header">
+        <h2 class="h5 mb-0" id="notice-title">Notifications <span class="text-secondary">({{ unread_count }})</span></h2>
+        <button class="btn-close" type="button" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body pt-0">
+        {% for item in unread_preview %}
+            <form class="border-top py-3" method="post" action="{% url 'notification_read' item.pk %}">
+                {% csrf_token %}
+                <div class="small text-secondary">{{ item.get_kind_display }} · {{ item.created_at|timesince }} ago</div>
+                <p class="my-2 text-break">{{ item.message }}</p>
+                <button class="btn btn-outline-primary btn-sm" name="open" value="1">{% if item.link %}Open{% else %}Mark as read{% endif %}</button>
+            </form>
+        {% empty %}
+            <p class="text-secondary py-3">You're all caught up.</p>
+        {% endfor %}
+        {% if unread_count %}
+        <form method="post" action="{% url 'notification_read_all' %}" class="mb-3">
+            {% csrf_token %}<button class="btn btn-link p-0">Mark all as read</button>
+        </form>
+        {% endif %}
+        <a class="btn btn-primary w-100" href="{% url 'notification_list' %}">View all notifications</a>
+    </div>
+</section>

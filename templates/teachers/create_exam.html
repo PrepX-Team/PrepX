@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %} - Create Exam{% endblock %}
+{% block title %} | {% if editing %}Edit draft{% else %}Create exam{% endif %}{% endblock %}
 
 {% block content %}
 
@@ -12,9 +12,9 @@
 
             <div class="card-body p-4">
 
-                <h4 class="mb-1">
-                    Create Conducted Exam
-                </h4>
+                <h1 class="h3 mb-1">
+                    {% if editing %}Edit draft{% else %}Create Conducted Exam{% endif %}
+                </h1>
 
                 <p class="text-muted mb-4">
                     Enter the basic details of your exam.

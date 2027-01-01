@@ -1,21 +1,26 @@
 {% extends 'base.html' %}
-
+{% block title %} | Practice instructions{% endblock %}
 {% block content %}
-<h4>Test {{ test_number }} — Instructions</h4>
-
-<ul>
-    <li>Subject: {{ topic.subject.name }}</li>
-    <li>Topic: {{ topic.name }}</li>
-    <li>Difficulty Level: {{ test_number }}</li>
-    <li>Questions: {{ questions_per_test }}</li>
-</ul>
-
-<form method="post"
-      action="{% url 'practice_start' topic.id test_number %}">
-    {% csrf_token %}
-
-    <button class="btn btn-primary">
-        Start Test
-    </button>
-</form>
+<div class="portal-narrow mx-auto">
+    <a href="{% url 'practice_tests' topic.pk %}">&larr; Back to tests</a>
+    <section class="inner-page-hero mt-3">
+        <div><span class="section-kicker">{{ topic.subject.name }} &middot; PRACTICE</span>
+            <h1>{{ topic.name }} &middot; Test {{ test_number }}</h1>
+            <p>{{ questions_per_test }} questions &middot; {{ duration }} minutes &middot; No negative marking</p>
+        </div><i class="bi bi-journal-check" aria-hidden="true"></i>
+    </section>
+    <section class="card p-4 mt-3">
+        <h2 class="h5">Before you start</h2>
+        <ul class="instruction-list">
+            <li>Earn one mark per correct answer. Wrong and skipped answers earn zero.</li>
+            <li>Reach <strong>{{ unlock_percentage }}% accuracy</strong> to unlock the next level. Completing all ten tests earns a topic certificate.</li>
+            <li>Answers and review flags save automatically. Check the save indicator before moving on. If a save fails, reconnect and retry.</li>
+            <li>The timer keeps running if you leave. At timeout, only saved answers count.</li>
+            <li>Use the question numbers to revisit answers. You can review your counts before submitting.</li>
+        </ul>
+        <form method="post" action="{% url 'practice_start' topic.id test_number %}">
+            {% csrf_token %}<button class="btn btn-primary">Start or resume test</button>
+        </form>
+    </section>
+</div>
 {% endblock %}

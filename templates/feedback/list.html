@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% block title %} · Feedback{% endblock %}
+{% block content %}
+<header class="d-flex justify-content-between flex-wrap align-items-center gap-2 mb-4">
+    <div><span class="section-kicker">SUPPORT</span>
+        <h1 class="h3 mb-0">{% if user.role == 'student' %}My feedback{% else %}Feedback queue{% endif %}</h1>
+    </div>
+    {% if user.role == 'student' %}<a class="btn btn-primary" href="{% url 'feedback_submit' %}">Submit feedback</a>{% endif %}
+</header>
+<form method="get" class="row g-2 align-items-end mb-4">
+    <div class="col-md-4"><label for="report-search" class="form-label">Search</label>
+        <input class="form-control" id="report-search" type="search" name="search" value="{{ search }}" placeholder="Message, question or exam">
+    </div>
+    <div class="col-md-3"><label for="report-category" class="form-label">Category</label>
+        <select id="report-category" class="form-select" name="category"><option value="">All categories</option>
+            {% for value, label in categories %}<option value="{{ value }}" {% if category == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+    </div>
+    <div class="col-md-3"><label for="report-status" class="form-label">Status</label>
+        <select id="report-status" class="form-select" name="status"><option value="">All statuses</option>
+            {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+    </div>
+    <div class="col-md-2"><button class="btn btn-outline-primary w-100">Filter</button></div>
+</form>
+{% for report in page_obj %}
+<article class="card p-3 mb-2">
+    <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center">
+        <a class="fw-semibold" href="{% url 'feedback_detail' report.pk %}">#{{ report.pk }} · {{ report.get_category_display }}</a>
+        <span class="badge {% if report.status == 'resolved' %}text-bg-success{% elif report.status == 'open' %}text-bg-warning{% else %}text-bg-secondary{% endif %}">{{ report.get_status_display }}</span>
+    </div>
+    <p class="my-2">{{ report.message|truncatechars:170 }}</p>
+    <small class="text-secondary">{% if user.role != 'student' %}{{ report.student.username }} · {% endif %}{% if report.exam %}{{ report.exam.exam_name }} · {% endif %}Updated {{ report.updated_at|timesince }} ago</small>
+</article>
+{% empty %}
+<div class="card p-4 text-secondary">No feedback {% if status or category or search %}matches these filters. <a href="{% url 'feedback_list' %}">Clear filters</a>{% else %}yet.{% endif %}</div>
+{% endfor %}
+{% include 'partials/pagination.html' %}
+{% endblock %}

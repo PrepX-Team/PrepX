@@ -26,6 +26,7 @@
                     <div class="text-muted">Score</div>
                     <div class="fs-3 fw-bold">
                         {{ result.score }}/{{ result.total_marks }}
+                        {% if result.score_percentage != None %}({{ result.score_percentage|floatformat:2 }}%){% endif %}
                     </div>
                 </div>
             </div>
@@ -34,9 +35,9 @@
         <div class="col">
             <div class="card shadow-sm h-100">
                 <div class="card-body text-center">
-                    <div class="text-muted">Accuracy</div>
+                    <div class="text-muted">Question accuracy</div>
                     <div class="fs-3 fw-bold">
-                        {{ result.accuracy|floatformat:2 }}%
+                        {% if result.accuracy != None %}{{ result.accuracy|floatformat:2 }}%{% else %}N/A{% endif %}
                     </div>
                 </div>
             </div>
@@ -72,8 +73,14 @@
 
     </div>
 
+    {% if result.result_type == 'conducted' and result.conducted_participant.exam.status == 'completed' %}
+        <a class="btn btn-sm btn-outline-secondary mb-3" href="{% url 'feedback_submit' %}?result={{ result.pk }}">Report an exam issue</a>
+    {% endif %}
     <h2 class="h4 mb-3">Question Review</h2>
 
+    {% if result.result_type == 'conducted' and result.conducted_participant.exam.status != 'completed' %}
+        <p class="alert alert-info">Answers and explanations will be available when the teacher closes the exam.</p>
+    {% else %}
     {% for answer in answers %}
         <div class="card shadow-sm mb-3">
             <div class="card-body">
@@ -119,6 +126,7 @@
                     </div>
                 {% endif %}
 
+                <a class="btn btn-sm btn-outline-secondary mt-3" href="{% url 'feedback_submit' %}?result={{ result.pk }}&amp;question={{ answer.question_id }}">Report question</a>
             </div>
         </div>
     {% empty %}
@@ -128,6 +136,7 @@
             </div>
         </div>
     {% endfor %}
+    {% endif %}
 
 </div>
 {% endblock %}

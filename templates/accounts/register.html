@@ -1,0 +1,18 @@
+{% extends 'accounts/auth_shell.html' %}
+
+{% block body_class %}{{ block.super }} auth-registration{% endblock %}
+
+{% block fields %}
+    <div class="auth-names">
+        {% include 'accounts/auth_field.html' with field=form.first_name %}
+        {% include 'accounts/auth_field.html' with field=form.last_name %}
+    </div>
+    {% include 'accounts/auth_field.html' with field=form.username %}
+    {% include 'accounts/auth_field.html' with field=form.email label="Email address" %}
+    {% include 'accounts/auth_field.html' with field=form.password1 %}
+    {% include 'accounts/auth_field.html' with field=form.password2 label="Confirm password" %}
+{% endblock %}
+
+{% block auth_footer %}
+    <p class="auth-return">Already have an account? <a href="{% url 'login' %}">Sign in</a></p>
+{% endblock %}

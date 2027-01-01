@@ -1,7 +1,16 @@
+from decimal import Decimal
+from core.constants import QUESTIONS_PER_TEST
 from django.db import models
 from django.db.models import Q, CheckConstraint
 
 from core.models import BaseModel
+
+
+def percentage(value, total):
+    """Use identical decimal rounding for score percentages and question counts."""
+    if not total or value is None:
+        return None
+    return (Decimal(str(value)) * 100 / Decimal(str(total))).quantize(Decimal('0.01'))
 
 
 class Result(BaseModel):
@@ -87,7 +96,7 @@ class Result(BaseModel):
     @property
     def total_marks(self):
         if self.practice_attempt_id:
-            return 20
+            return QUESTIONS_PER_TEST
 
         return self.conducted_participant.total_marks
 
@@ -96,16 +105,17 @@ class Result(BaseModel):
         if self.practice_attempt_id:
             return self.practice_attempt.accuracy
 
-        if self.conducted_participant.total_marks:
-            return round(
-                (
-                    self.conducted_participant.score
-                    / self.conducted_participant.total_marks
-                ) * 100,
-                2,
-            )
+        participant = self.conducted_participant
+        if hasattr(self, 'question_count'):
+            return percentage(self.correct_count, self.question_count)
+        return percentage(
+            participant.answers.filter(is_correct=True).count(),
+            participant.exam.exam_questions.count(),
+        )
 
-        return 0.0
+    @property
+    def score_percentage(self):
+        return percentage(self.score, self.total_marks)
 
     def __str__(self):
         return (

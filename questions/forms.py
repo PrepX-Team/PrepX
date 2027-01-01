@@ -3,6 +3,15 @@ from .models import Question
 
 
 class QuestionForm(forms.ModelForm):
+    correct_option = forms.ChoiceField(choices=[(key, key) for key in 'ABCD'])
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        subject = self.fields['subject']
+        topic = self.fields['topic']
+        subject.queryset = subject.queryset.filter(is_active=True)
+        topic.queryset = topic.queryset.filter(is_active=True, subject__is_active=True)
+
 
     class Meta:
         model = Question
@@ -20,14 +29,6 @@ class QuestionForm(forms.ModelForm):
         ]
 
         widgets = {
-            'correct_option': forms.Select(
-                choices=[
-                    ('A', 'A'),
-                    ('B', 'B'),
-                    ('C', 'C'),
-                    ('D', 'D'),
-                ]
-            ),
             'difficulty_level': forms.NumberInput(
                 attrs={
                     'min': 1,
@@ -58,4 +59,7 @@ class QuestionForm(forms.ModelForm):
                 "The selected topic does not belong to the selected subject."
             )
 
+        options = [cleaned_data.get('option_' + letter) for letter in 'abcd']
+        if all(options) and len({' '.join(text.split()).casefold() for text in options}) != 4:
+            raise forms.ValidationError('All four answer options must be distinct.')
         return cleaned_data

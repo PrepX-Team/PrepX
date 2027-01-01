@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block title %} · Notifications{% endblock %}
+{% block content %}
+<div class="mx-auto portal-narrow">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div><span class="section-kicker">INBOX</span><h1 class="h3 mb-0">Notifications</h1></div>
+        {% if unread_count %}
+        <form method="post" action="{% url 'notification_read_all' %}">
+            {% csrf_token %}<button class="btn btn-outline-secondary">Mark all as read</button>
+        </form>
+        {% endif %}
+    </div>
+    <div class="d-flex gap-2 mb-3">
+        <a class="btn btn-sm {% if unread_only %}btn-outline-secondary{% else %}btn-primary{% endif %}" href="?filter=all">All</a>
+        <a class="btn btn-sm {% if unread_only %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="?filter=unread">Unread ({{ unread_count }})</a>
+    </div>
+    {% for item in page_obj %}
+    <article class="card mb-2 p-3 {% if not item.read_at %}border-start border-4 border-warning{% endif %}">
+        <div class="small text-secondary">{{ item.get_kind_display }} · {{ item.created_at|date:"d M Y, g:i A" }}</div>
+        <p class="mt-2 mb-1">{{ item.message }}</p>
+        <form method="post" action="{% url 'notification_read' item.pk %}" class="d-flex gap-3 mt-2 align-items-center">
+            {% csrf_token %}
+            {% if item.link %}<button name="open" value="1" class="btn btn-sm btn-outline-primary">Open</button>{% endif %}
+            {% if not item.read_at %}<button class="btn btn-sm btn-link">Mark as read</button>{% else %}<small class="text-muted">Read</small>{% endif %}
+        </form>
+    </article>
+    {% empty %}<p class="card p-4">No {% if unread_only %}unread {% endif %}notifications. {% if unread_only %}<a href="{% url 'notification_list' %}">Show all notifications</a>{% else %}<a href="{% url 'role_redirect' %}">Return to overview</a>{% endif %}</p>{% endfor %}
+    {% include 'partials/pagination.html' %}
+</div>
+{% endblock %}

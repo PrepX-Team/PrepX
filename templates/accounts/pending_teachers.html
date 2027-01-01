@@ -5,7 +5,7 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
 
     <div>
-        <h4 class="mb-1">Pending Teacher Approvals</h4>
+        <h1 class="h3 mb-1">Pending Teacher Approvals</h1>
         <p class="text-secondary mb-0">
             Review and manage teacher registration requests.
         </p>
@@ -36,7 +36,7 @@
 
                     {% for t in teachers %}
 
-                    <tr>
+                    <tr id="teacher-{{ t.pk }}">
 
                         <td>
                             <strong>{{ t.username }}</strong>
@@ -99,7 +99,7 @@
                             colspan="4"
                             class="text-center text-secondary py-4"
                         >
-                            No, pending teacher approvals.
+                            No pending teacher approvals. <a href="{% url 'admin_dashboard' %}">Return to overview</a>
 
                         </td>
 

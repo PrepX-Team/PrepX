@@ -306,9 +306,10 @@ class ResultServiceConductedTests(TestCase):
             20,
         )
         self.assertEqual(
-            result.accuracy,
+            result.score_percentage,
             80.0,
         )
+        self.assertIsNone(result.accuracy)  # No questions in this fixture.
 
     def test_conducted_result_is_idempotent(self):
         first = get_or_create_conducted_result(

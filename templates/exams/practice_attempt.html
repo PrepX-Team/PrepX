@@ -1,202 +1,33 @@
 {% extends 'base.html' %}
 {% load static %}
-
+{% block title %} | {{ attempt.topic.name }} practice{% endblock %}
 {% block content %}
-
-<div id="exam-warning" class="alert alert-warning d-none" role="alert"></div>
-
-<!-- ============================================================
-     EXAM HEADER
-     ============================================================ -->
-
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <div>
-        <strong>{{ attempt.topic.subject.name }}</strong>
-        — {{ attempt.topic.name }}
-        — Test {{ attempt.test_number }}
+<div class="exam-page">
+    <span class="section-kicker">{{ attempt.topic.subject.name }} &middot; PRACTICE</span>
+    <h1 class="h3">{{ attempt.topic.name }} &middot; Test {{ attempt.test_number }}</h1>
+    <div class="exam-strip">
+        <div class="exam-clock">Time left <strong id="timer-display" role="timer">--:--</strong></div>
+        <span id="save-status" role="status" class="save-indicator">Autosave ready</span>
     </div>
-
-    <div id="timer-display" class="fw-bold fs-5">
-        --:--
+    <div id="exam-warning" class="alert alert-warning d-none" role="alert"></div>
+    <noscript><p class="alert alert-danger">Enable JavaScript and reload to display questions and save answers.</p></noscript>
+    <section id="question-panel" class="card exam-panel">
+        <div id="q-progress" class="section-kicker" aria-live="polite"></div>
+        <h2 class="question-text" id="q-text" tabindex="-1"></h2>
+        <div id="q-options" role="radiogroup" aria-labelledby="q-text"></div>
+    </section>
+    <div class="exam-navigation">
+        <button id="btn-prev" type="button" class="btn btn-outline-secondary">Previous</button>
+        <button id="btn-review" type="button" class="btn btn-outline-primary">Mark for review</button>
+        <button id="btn-next" type="button" class="btn btn-primary">Next</button>
     </div>
+    <nav class="card exam-panel" aria-label="Question navigation">
+        <div class="palette-heading"><strong>Questions</strong><small>Green = answered &middot; Flag = review</small></div>
+        <div id="palette" class="exam-palette"></div>
+    </nav>
+    <div class="text-end mt-3"><button id="btn-submit" type="button" class="btn btn-primary" aria-haspopup="dialog">Review and submit</button></div>
 </div>
-
-
-<!-- ============================================================
-     QUESTION PANEL
-     ============================================================ -->
-
-<div id="question-panel" class="card p-3 mb-3">
-
-    <div
-        id="q-progress"
-        class="text-secondary small mb-2"
-    ></div>
-
-    <div
-        id="q-text"
-        class="mb-3"
-    ></div>
-
-    <div id="q-options"></div>
-
-</div>
-
-
-<!-- ============================================================
-     QUESTION NAVIGATION
-     ============================================================ -->
-
-<div class="d-flex gap-2 mb-3">
-
-    <button
-        id="btn-prev"
-        type="button"
-        class="btn btn-outline-secondary btn-sm"
-    >
-        Previous
-    </button>
-
-    <button
-        id="btn-review"
-        type="button"
-        class="btn btn-outline-warning btn-sm"
-    >
-        Mark for Review
-    </button>
-
-    <button
-        id="btn-next"
-        type="button"
-        class="btn btn-outline-secondary btn-sm"
-    >
-        Next
-    </button>
-
-    <span
-        id="save-status"
-        class="small text-secondary ms-auto"
-    ></span>
-
-</div>
-
-
-<!-- ============================================================
-     QUESTION PALETTE
-     ============================================================ -->
-
-<div
-    id="palette"
-    class="d-flex flex-wrap gap-1"
-></div>
-
-
-<!-- ============================================================
-     SUBMIT BUTTON
-     ============================================================ -->
-
-<div class="d-flex justify-content-end mt-3">
-
-    <button
-        id="btn-submit"
-        type="button"
-        class="btn btn-danger"
-        data-bs-toggle="modal"
-        data-bs-target="#submitModal"
-    >
-        Submit Test
-    </button>
-
-</div>
-
-
-<!-- ============================================================
-     SUBMIT CONFIRMATION MODAL
-     ============================================================ -->
-
-<div
-    class="modal fade"
-    id="submitModal"
-    tabindex="-1"
-    aria-labelledby="submitModalLabel"
-    aria-hidden="true"
->
-    <div class="modal-dialog">
-
-        <div class="modal-content">
-
-            <div class="modal-header">
-
-                <h5
-                    class="modal-title"
-                    id="submitModalLabel"
-                >
-                    Submit Test
-                </h5>
-
-                <button
-                    type="button"
-                    class="btn-close"
-                    data-bs-dismiss="modal"
-                    aria-label="Close"
-                ></button>
-
-            </div>
-
-
-            <div class="modal-body">
-
-                <p id="submit-summary">
-                    Preparing submission summary...
-                </p>
-
-                <p class="text-danger small mb-0">
-                    Once submitted, you cannot change your answers.
-                </p>
-
-            </div>
-
-
-            <div class="modal-footer">
-
-                <button
-                    type="button"
-                    class="btn btn-secondary"
-                    data-bs-dismiss="modal"
-                >
-                    Cancel
-                </button>
-
-                <button
-                    type="button"
-                    id="btn-confirm-submit"
-                    class="btn btn-danger"
-                >
-                    Submit Test
-                </button>
-
-            </div>
-
-        </div>
-
-    </div>
-</div>
-
-
-<!-- ============================================================
-     EXAM CONFIGURATION
-
-     Django's json_script safely serializes the configuration
-     instead of manually constructing JSON in the HTML.
-     ============================================================ -->
-
+{% include 'exams/review_dialog.html' with assessment='test' %}
 {{ exam_config|json_script:"exam-config" }}
-
-
-<!-- ============================================================
-     EXAM JAVASCRIPT
-     ============================================================ -->
-
-<script src="{% static 'js/exam.js' %}"></script>
-
+<script src="{% static 'js/exam.js' %}?v=4"></script>
 {% endblock %}

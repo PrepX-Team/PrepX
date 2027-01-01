@@ -2,6 +2,9 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path('exams/', views.exam_list, name='teacher_exam_list'),
+    path('exams/<int:exam_id>/edit/', views.create_exam, name='teacher_edit_draft'),
+    path('exams/<int:exam_id>/delete/', views.delete_draft, name='teacher_delete_draft'),
     path(
         'exams/create/',
         views.create_exam,
@@ -48,12 +51,6 @@ urlpatterns = [
         'exams/<int:exam_id>/monitor/data/',
         views.exam_monitor_data,
         name='exam_monitor_data',
-    ),
-
-    path(
-        'exams/<int:exam_id>/timer-status/',
-        views.exam_timer_status,
-        name='student_exam_timer_status',
     ),
 
     path(

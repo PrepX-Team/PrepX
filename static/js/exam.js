@@ -13,18 +13,11 @@
     let remaining = Number(config.remainingSeconds) || 0;
     let editable = Boolean(config.editable);
 
-    /*
-     * Time tracking
-     *
-     * pendingTimeSpent stores seconds that have not yet been
-     * successfully persisted by the server.
-     */
-    let pendingTimeSpent = 0;
+    // One snapshot per question. Changes made during a request stay pending.
+    const pending = new Map();
+    let saving = null;
     let questionStartTime = Date.now();
-
-    let saveTimeout = null;
-    let saveInProgress = false;
-    let saveQueued = false;
+    let navigating = false;
     let isSubmitting = false;
 
     let lastAnswerChangeTime = 0;
@@ -112,6 +105,7 @@
             },
             credentials: 'same-origin',
             body: JSON.stringify(data),
+            signal: window.AbortSignal?.timeout?.(10000),
         });
 
         let responseData = {};
@@ -168,6 +162,9 @@
     function setStatus(text) {
         if (saveStatus) {
             saveStatus.textContent = text;
+            if (submitModal.open) document.getElementById('review-save').textContent = text;
+            saveStatus.dataset.state = text.startsWith('Unsaved') ? 'error'
+                : text === 'Saved' ? 'saved' : 'pending';
         }
     }
 
@@ -262,18 +259,6 @@
     // Question time tracking
     // ------------------------------------------------------------
 
-    function collectCurrentQuestionTime() {
-        const elapsed = Math.floor(
-            (Date.now() - questionStartTime) / 1000
-        );
-
-        if (elapsed > 0) {
-            pendingTimeSpent += elapsed;
-            questionStartTime = Date.now();
-        }
-    }
-
-
     function resetQuestionTimer() {
         questionStartTime = Date.now();
     }
@@ -362,6 +347,11 @@
 
             button.type = 'button';
             button.dataset.index = index;
+            const state = question.selected_option ? 'answered' : 'unanswered';
+            button.setAttribute?.('aria-label', `Question ${index + 1}, ${state}${question.marked_for_review ? ', marked for review' : ''}`);
+            button.setAttribute?.('aria-current', String(index === current));
+            button.dataset.marked = String(Boolean(question.marked_for_review));
+            button.dataset.answered = String(Boolean(question.selected_option));
 
             let className = 'btn btn-sm ';
 
@@ -407,7 +397,7 @@
     // ------------------------------------------------------------
 
     function onAnswerChange(event) {
-        if (!editable) {
+        if (!editable || isSubmitting) {
             return;
         }
 
@@ -427,193 +417,93 @@
 
         lastAnswerChangeTime = now;
 
-        scheduleSave();
+        saveCurrentQuestion();
         renderPalette();
     }
 
 
-    function scheduleSave() {
-        if (!editable) {
-            return;
+    function saveCurrentQuestion() {
+        const question = config.questions[current];
+        if (editable && question) {
+            const elapsed = Math.max(0, Math.floor((Date.now() - questionStartTime) / 1000));
+            questionStartTime += elapsed * 1000;
+            const id = question.question_id;
+            const previous = pending.get(id);
+            pending.set(id, {
+                question_id: id,
+                selected_option: question.selected_option || null,
+                marked_for_review: Boolean(question.marked_for_review),
+                time_spent: (previous?.time_spent || 0) + elapsed,
+            });
         }
-
-        clearTimeout(saveTimeout);
-
-        setStatus('Saving...');
-
-        saveTimeout = setTimeout(
-            saveCurrentQuestion,
-            300
-        );
+        return flushSaves();
     }
 
-
-    async function saveCurrentQuestion() {
-        if (!editable) {
-            return false;
+    function flushSaves() {
+        if (!saving) {
+            saving = drainSaves().finally(() => { saving = null; });
         }
+        return saving;
+    }
 
-        const question = config.questions[current];
-
-        if (!question) {
-            return false;
-        }
-
-        collectCurrentQuestionTime();
-
-        if (saveInProgress) {
-            saveQueued = true;
-            return false;
-        }
-
-        saveInProgress = true;
-
-        const timeToSend = pendingTimeSpent;
-
-        setStatus('Saving...');
-
-        try {
-            const result = await postJSON(
-                config.answerUrl,
-                {
-                    question_id: question.question_id,
-                    selected_option:
-                        question.selected_option || null,
-                    marked_for_review:
-                        Boolean(question.marked_for_review),
-                    time_spent: timeToSend,
+    async function drainSaves() {
+        while (pending.size) {
+            const [id, snapshot] = pending.entries().next().value;
+            setStatus('Saving…');
+            try {
+                const result = await postJSON(config.answerUrl, snapshot);
+                if (result.status === 409) {
+                    setInterfaceEditable(false);
+                    setStatus('Attempt closed');
+                    pending.clear();
+                    return false;
                 }
-            );
-
-            if (result.data.success) {
-                /*
-                 * Only clear the amount that was actually sent.
-                 *
-                 * If additional time accumulated while the
-                 * request was in progress, it remains pending.
-                 */
-                pendingTimeSpent =
-                    Math.max(
-                        0,
-                        pendingTimeSpent - timeToSend
-                    );
-
-                setStatus('Saved');
-
-                return true;
-            }
-
-            if (result.status === 409) {
-                editable = false;
-                setInterfaceEditable(false);
-
-                setStatus('Attempt closed');
-
+                if (!result.ok || !result.data.success) throw new Error('Save failed');
+                const latest = pending.get(id);
+                if (latest === snapshot) {
+                    pending.delete(id);
+                } else {
+                    latest.time_spent -= snapshot.time_spent;
+                }
+            } catch {
+                setStatus('Unsaved - retrying automatically...');
+                showWarning('Answer not saved. Retry before leaving this question.');
                 return false;
             }
-
-            setStatus('Save failed');
-
-            return false;
-
-        } catch (error) {
-            setStatus(
-                'Connection issue — answer not yet saved'
-            );
-
-            return false;
-
-        } finally {
-            saveInProgress = false;
-
-            if (saveQueued) {
-                saveQueued = false;
-
-                if (editable) {
-                    scheduleSave();
-                }
-            }
         }
+        setStatus('Saved');
+        if (warningBox?.textContent.includes('Answer not saved.')) hideWarning();
+        return true;
     }
 
-
-    // ------------------------------------------------------------
-    // Submission
-    // ------------------------------------------------------------
-
     async function submitAttempt(isAutomatic = false) {
-        if (isSubmitting) {
-            return;
-        }
-
+        if (isSubmitting) return;
         isSubmitting = true;
-
-        if (submitButton) {
-            submitButton.disabled = true;
-        }
-
-        if (confirmSubmitButton) {
-            confirmSubmitButton.disabled = true;
-            confirmSubmitButton.textContent = 'Submitting...';
-        }
-
-        /*
-         * Collect any time spent on the current question before
-         * the final save.
-         */
-        collectCurrentQuestionTime();
-
-        /*
-         * Best-effort final answer save.
-         *
-         * The server performs the authoritative evaluation during
-         * submission. We only try to persist the latest answer state
-         * before requesting finalization.
-         */
-        await saveCurrentQuestion();
-
+        if (isAutomatic && submitModal.open) submitModal.close();
+        optionsContainer.querySelectorAll('input').forEach(input => { input.disabled = true; });
+        submitButton.disabled = true;
+        confirmSubmitButton.disabled = true;
+        confirmSubmitButton.textContent = 'Submitting…';
         try {
-            const result = await postJSON(
-                config.submitUrl,
-                {}
-            );
-
-            if (result.data.success) {
-                window.location.href = result.data.result_url;
-                return;
+            // Lock the controls without dropping the last change from the queue.
+            const saved = await saveCurrentQuestion();
+            if (!saved && editable && !isAutomatic && remaining > 0) {
+                throw new Error('Could not save your answers. Check your connection and retry submission.');
             }
-
-            isSubmitting = false;
-
-            if (submitButton) {
-                submitButton.disabled = false;
+            const result = await postJSON(config.submitUrl, {});
+            if (!result.ok || !result.data.success) {
+                throw new Error(result.data.error || 'Submission failed. Please retry.');
             }
-
-            if (confirmSubmitButton) {
-                confirmSubmitButton.disabled = false;
-                confirmSubmitButton.textContent = 'Submit Test';
-            }
-
-            showWarning(
-                result.data.error ||
-                'Submission failed. Please try again.'
-            );
-
+            window.location.href = result.data.result_url;
         } catch (error) {
             isSubmitting = false;
-
-            if (submitButton) {
-                submitButton.disabled = false;
-            }
-
-            if (confirmSubmitButton) {
-                confirmSubmitButton.disabled = false;
-                confirmSubmitButton.textContent = 'Submit Test';
-            }
-
-            showWarning(
-                'Connection issue during submission. Please try again.'
-            );
+            setInterfaceEditable(editable);
+            submitButton.disabled = false;
+            confirmSubmitButton.disabled = false;
+            confirmSubmitButton.textContent = 'Retry submission';
+            const message = error.message || 'Connection issue. Please retry submission.';
+            submitSummary.textContent = message;
+            showWarning(message);
         }
     }
 
@@ -623,35 +513,24 @@
     // ------------------------------------------------------------
 
     async function goTo(index) {
-        if (
-            !editable ||
-            index < 0 ||
-            index >= config.questions.length ||
-            index === current
-        ) {
-            return;
-        }
-
-        collectCurrentQuestionTime();
-
-        await saveCurrentQuestion();
-
-        if (!editable) {
-            return;
-        }
-
+        if (!editable || navigating || isSubmitting || index < 0 ||
+            index >= config.questions.length || index === current) return;
+        navigating = true;
+        const saved = await saveCurrentQuestion();
+        navigating = false;
+        if (!saved || !editable || isSubmitting) return;
         current = index;
-
         render();
+        questionText.focus?.({preventScroll: true});
+        questionPanel.scrollIntoView?.({block: 'start'});
     }
-
 
     // ------------------------------------------------------------
     // Review
     // ------------------------------------------------------------
 
     async function toggleReview() {
-        if (!editable) {
+        if (!editable || isSubmitting) {
             return;
         }
 
@@ -679,6 +558,10 @@
 
     function tickTimer() {
         if (remaining <= 0) {
+            if (editable && !isSubmitting) {
+                setInterfaceEditable(false);
+                submitAttempt(true);
+            }
             return;
         }
 
@@ -687,6 +570,7 @@
         const el = document.getElementById('timer-display');
 
         el.textContent = formatTime(remaining);
+        if (submitModal.open) document.getElementById('review-time').textContent = el.textContent;
 
         el.className =
             'fw-bold fs-5 ' +
@@ -715,7 +599,7 @@
             const result =
                 await getJSON(config.timerUrl);
 
-            if (!result.ok) {
+            if (isSubmitting || !result.ok) {
                 return;
             }
 
@@ -750,6 +634,7 @@
                 'in_progress'
             ) {
                 setInterfaceEditable(false);
+                window.location.replace(config.resultUrl);
             }
 
         } catch (error) {
@@ -982,10 +867,18 @@
                         `Answered: ${answered} / ${total}. ` +
                         `Unanswered: ${total - answered}. ` +
                         `Marked for review: ${marked}.`;
+                    document.getElementById('review-time').textContent = timerDisplay.textContent;
+                    document.getElementById('review-save').textContent = saveStatus.textContent;
+                    if (submitModal.showModal) submitModal.showModal();
+                    else if (window.confirm(submitSummary.textContent + ' Submit now?')) submitAttempt();
                 }
             }
         );
     }
+
+    document.getElementById('btn-cancel-submit').addEventListener('click', () => {
+        submitModal.close();
+    });
 
     if (confirmSubmitButton) {
         confirmSubmitButton.addEventListener(
@@ -1000,6 +893,18 @@
     // ------------------------------------------------------------
     // Initialization
     // ------------------------------------------------------------
+
+    window.addEventListener?.('offline', () => setStatus('Unsaved changes may be pending. Reconnect to save.'));
+    window.addEventListener?.('online', () => {
+        if (!isSubmitting && editable) {
+            syncTimer();
+            if (pending.size) flushSaves();
+            else setStatus('Autosave ready');
+        }
+    });
+    setInterval(() => {
+        if (pending.size && !saving && editable && !isSubmitting && navigator.onLine) flushSaves();
+    }, 5000);
 
     render();
     updateTimerDisplay();

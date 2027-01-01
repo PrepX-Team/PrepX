@@ -1,4 +1,4 @@
-﻿from django.db import transaction
+﻿from core.locking import exam_transaction, lock_row
 from django.utils import timezone
 
 from core.constants import UNLOCK_PERCENTAGE, MAX_TEST_NUMBER, DEFAULT_PRACTICE_DURATION_MINUTES
@@ -51,6 +51,12 @@ def update_student_progress_after_attempt(attempt):
         )
 
 
+def locked_attempt(attempt_id, **filters):
+    from exams.models import ExamAttempt
+    return lock_row(ExamAttempt.objects.filter(pk=attempt_id, **filters), 'status')
+
+
+@exam_transaction
 def submit_practice_attempt(attempt):
     """
     Finalize a practice attempt.
@@ -62,77 +68,68 @@ def submit_practice_attempt(attempt):
     attempt returns the existing finalized attempt and ensures
     its Result exists.
     """
-    with transaction.atomic():
+    locked = locked_attempt(attempt.pk)
 
-        locked = (
-            type(attempt)
-            .objects
-            .select_for_update()
-            .select_related('student', 'topic')
-            .get(pk=attempt.pk)
+    if (
+        locked.topic_id is None
+        or locked.test_number is None
+    ):
+        raise SubmissionError(
+            "This is not a practice attempt."
         )
 
-        # Ensure this service is only used for practice attempts.
-        if (
-            locked.topic_id is None
-            or locked.test_number is None
-        ):
-            raise SubmissionError(
-                "This is not a practice attempt."
-            )
-
-        # Idempotent submission.
-        if locked.status == 'submitted':
-            from results.services import get_or_create_practice_result
-
-            get_or_create_practice_result(
-                locked
-            )
-
-            return locked
-
-        # Only an in-progress attempt can be finalized.
-        if locked.status != 'in_progress':
-            raise SubmissionError(
-                "This attempt cannot be submitted."
-            )
-
-        correct, incorrect, unanswered = evaluate_answers(
-            locked
-        )
-
-        total = correct + incorrect + unanswered
-
-        locked.score = calculate_score(correct)
-
-        locked.accuracy = calculate_accuracy(
-            correct,
-            total,
-        )
-
-        duration = locked.duration or DEFAULT_PRACTICE_DURATION_MINUTES
-        deadline = locked.start_time + timezone.timedelta(minutes=duration)
-        locked.end_time = min(timezone.now(), deadline)
-        locked.status = 'submitted'
-
-        locked.save(
-            update_fields=[
-                'score',
-                'accuracy',
-                'end_time',
-                'status',
-            ]
-        )
-
-        update_student_progress_after_attempt(
-            locked
-        )
-
+    # Idempotent submission.
+    if locked.status == 'submitted':
         from results.services import get_or_create_practice_result
 
         get_or_create_practice_result(
             locked
         )
+
+        return locked
+
+    # Only an in-progress attempt can be finalized.
+    if locked.status != 'in_progress':
+        raise SubmissionError(
+            "This attempt cannot be submitted."
+        )
+
+    correct, incorrect, unanswered = evaluate_answers(
+        locked
+    )
+
+    total = correct + incorrect + unanswered
+
+    locked.score = calculate_score(correct)
+
+    locked.accuracy = calculate_accuracy(
+        correct,
+        total,
+    )
+
+    duration = locked.duration or DEFAULT_PRACTICE_DURATION_MINUTES
+    deadline = locked.start_time + timezone.timedelta(minutes=duration)
+    locked.end_time = min(timezone.now(), deadline)
+    locked.status = 'submitted'
+
+    locked.save(
+        update_fields=[
+            'score',
+            'accuracy',
+            'end_time',
+            'status',
+        ]
+    )
+
+    update_student_progress_after_attempt(
+        locked
+    )
+
+    from results.services import get_or_create_practice_result
+
+    get_or_create_practice_result(
+        locked
+    )
 
     return locked
 

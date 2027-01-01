@@ -1,6 +1,6 @@
 from django.utils import timezone
-from django.db import transaction
-from django.db.models import Q
+from core.locking import exam_transaction, lock_row
+from accounts.models import User
 
 from questions.models import Question
 from students.models import StudentProgress
@@ -25,8 +25,8 @@ def get_eligible_questions(topic, test_number):
     """Return student-visible questions eligible for a practice test."""
 
     return Question.objects.filter(
-        topic=topic,
-        difficulty_level=test_number,
+        topic=topic, subject_id=topic.subject_id, subject__is_active=True,
+        topic__is_active=True, difficulty_level=test_number,
         is_global=True,
         status="approved",
         is_active=True,
@@ -43,6 +43,7 @@ def get_unlocked_test_number(student, topic):
     return progress.highest_unlocked_test
 
 
+@exam_transaction
 def start_practice_attempt(student, topic, test_number):
     if not (MIN_TEST_NUMBER <= test_number <= MAX_TEST_NUMBER):
         raise PracticeError("Invalid test number.")
@@ -50,6 +51,9 @@ def start_practice_attempt(student, topic, test_number):
     if not topic.is_active or not topic.subject.is_active:
         raise PracticeError("This topic is not currently available.")
 
+    # Lock a row that exists even on the very first start, before looking for
+    # an attempt or creating progress. The database constraint is the final guard.
+    lock_row(User.objects.filter(pk=student.pk), 'is_active')
     unlocked = get_unlocked_test_number(student, topic)
 
     if test_number > unlocked:
@@ -60,12 +64,12 @@ def start_practice_attempt(student, topic, test_number):
         student=student,
         topic=topic,
         test_number=test_number,
-        status='in_progress',
+        status='in_progress', exam__isnull=True,
     ).first()
 
     if existing:
         if is_expired(existing):
-            existing = submit_practice_attempt(existing)
+            submit_practice_attempt(existing)
         else:
             return existing
 
@@ -86,25 +90,24 @@ def start_practice_attempt(student, topic, test_number):
         QUESTIONS_PER_TEST,
     )
 
-    with transaction.atomic():
-        attempt = ExamAttempt.objects.create(
-            student=student,
-            topic=topic,
-            test_number=test_number,
-            start_time=timezone.now(),
-            duration=DEFAULT_PRACTICE_DURATION_MINUTES,
-            status='in_progress',
-        )
+    attempt = ExamAttempt.objects.create(
+        student=student,
+        topic=topic,
+        test_number=test_number,
+        start_time=timezone.now(),
+        duration=DEFAULT_PRACTICE_DURATION_MINUTES,
+        status='in_progress',
+    )
 
-        ExamAnswer.objects.bulk_create(
-            [
-                ExamAnswer(
-                    attempt=attempt,
-                    question=question,
-                    question_order=index + 1,
-                )
-                for index, question in enumerate(selected)
-            ]
-        )
+    ExamAnswer.objects.bulk_create(
+        [
+            ExamAnswer(
+                attempt=attempt,
+                question=question,
+                question_order=index + 1,
+            )
+            for index, question in enumerate(selected)
+        ]
+    )
 
     return attempt

@@ -10,7 +10,7 @@
 
     <div class="mb-4">
 
-        <h4>Review Exam</h4>
+        <h1 class="h3">Review Exam</h1>
 
         <p class="text-muted mb-0">
             Review the exam before launching it.
@@ -183,7 +183,7 @@
                                 <div class="fw-semibold mb-2">
 
                                     Q{{ forloop.counter }}.
-                                    {{ item.question.question_text }}
+                                    {% if item.snapshot %}{{ item.snapshot.question_text }}{% else %}{{ item.question.question_text }}{% endif %}
 
                                 </div>
 
@@ -228,7 +228,7 @@
 
                                 <span class="badge bg-primary fs-6">
 
-                                    {{ item.marks }} Marks
+                                    {{ item.paper_marks }} Marks
 
                                 </span>
 
@@ -263,6 +263,7 @@
 
     <div class="d-flex justify-content-between">
 
+        {% if exam.status == 'draft' %}
         <a
             href="{% url 'teacher_select_exam_questions' exam.id %}"
             class="btn btn-outline-secondary"
@@ -291,6 +292,9 @@
             </form>
         {% endif %}
 
+        {% else %}
+            <a class="btn btn-primary" href="{% url 'teacher_exam_monitor' exam.id %}">View monitor</a>
+        {% endif %}
     </div>
 
 </div>

@@ -6,6 +6,6 @@
     <span class="metric-icon icon-blue"><i class="bi bi-journal-check"></i></span><h2 class="h5">{{ t.name }}</h2>
     <p class="text-muted small">Ten progressive tests · Certificate on completion</p>
     <a href="{% url 'practice_tests' t.id %}" class="btn btn-outline-primary mt-auto">View tests <i class="bi bi-arrow-right ms-2"></i></a>
-  </div></div>{% empty %}<div class="col-12"><div class="card prepx-panel p-5"><p class="text-muted mb-0">No topics available for this subject yet.</p></div></div>{% endfor %}</div>
+  </div></div>{% empty %}<div class="col-12"><div class="card prepx-panel p-5"><p class="text-muted mb-0">No topics available for this subject yet. <a class="d-block mt-2" href="{% url 'practice_home' %}">Choose another subject</a></p></div></div>{% endfor %}</div>
 </div>
 {% endblock %}

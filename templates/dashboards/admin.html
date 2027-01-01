@@ -1,62 +1,33 @@
-{% extends 'base.html' %}
-
-{% block content %}
-
-<h4>
-    Admin Dashboard
-</h4>
-
-<div class="row mt-3 g-3">
-
-    <div class="col-md-3">
-        <div class="card card-stat p-3 text-center">
-            <h3>{{ total_students }}</h3>
-            <small>Students</small>
-        </div>
-    </div>
-
-    <div class="col-md-3">
-        <div class="card card-stat p-3 text-center">
-            <h3>{{ total_teachers }}</h3>
-            <small>Teachers</small>
-        </div>
-    </div>
-
-    <div class="col-md-3">
-        <div class="card card-stat p-3 text-center">
-            <h3>{{ pending_teachers }}</h3>
-            <small>Pending Approvals</small>
-        </div>
-    </div>
-
-    <div class="col-md-3">
-        <div class="card card-stat p-3 text-center">
-            <h3>{{ total_subjects }}</h3>
-            <small>Subjects</small>
-        </div>
-    </div>
-
-    <div class="col-md-3">
-        <div class="card card-stat p-3 text-center">
-            <h3>{{ total_topics }}</h3>
-            <small>Topics</small>
-        </div>
-    </div>
-
-    <div class="col-md-3">
-        <div class="card card-stat p-3 text-center">
-            <h3>{{ total_questions }}</h3>
-            <small>Questions</small>
-        </div>
-    </div>
-
-    <div class="col-md-3">
-        <div class="card card-stat p-3 text-center">
-            <h3>{{ global_questions }}</h3>
-            <small>Global Questions</small>
-        </div>
-    </div>
-
+{% extends 'dashboards/workspace.html' %}
+{% block hero %}
+<h1 id="dashboard-title">Platform <em>overview</em></h1>
+<p>Review teacher applications, manage learning content, and follow student feedback across PrepX.</p>
+<div class="hero-actions">
+    <a class="btn hero-button" href="{% url 'pending_teachers' %}">Review approvals ({{ pending_teachers }})</a>
+    <a class="hero-text-link" href="{% url 'feedback_list' %}">Feedback queue <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i></a>
 </div>
-
+{% endblock %}
+{% block summary %}People and content{% endblock %}
+{% block metrics %}
+    {% include 'dashboards/metric.html' with label='Students' value=total_students icon='mortarboard' color='amber' note='Active accounts' %}
+    {% include 'dashboards/metric.html' with label='Teachers' value=total_teachers icon='easel2' color='violet' note='Active and approved' %}
+    {% include 'dashboards/metric.html' with label='Subjects' value=total_subjects icon='journal-bookmark' color='blue' note=total_topics|stringformat:"s"|add:" active topics" %}
+    {% include 'dashboards/metric.html' with label='Questions' value=total_questions icon='collection' color='green' note=global_questions|stringformat:"s"|add:" approved global" %}
+{% endblock %}
+{% block activity %}
+<div class="panel-heading"><h3 class="h5 m-0">Pending approvals ({{ pending_teachers }})</h3><a href="{% url 'pending_teachers' %}">Review all</a></div>
+{% for teacher in applications %}
+<a class="activity-item" href="{% url 'pending_teachers' %}#teacher-{{ teacher.pk }}">
+    <span><strong>{{ teacher.get_full_name|default:teacher.username }}</strong><small>{{ teacher.email }}</small></span>
+    <small>{{ teacher.date_joined|date:"j M" }}</small>
+</a>
+{% empty %}
+<p class="text-secondary">All teacher applications have been reviewed.</p>
+<a href="{% url 'subject_list' %}">Review subjects and topics</a>
+{% endfor %}
+{% endblock %}
+{% block actions %}
+    {% include 'dashboards/action.html' with route='subject_list' title='Manage catalog' icon='journal-bookmark' color='practice' copy='Create subjects, edit topics, and restore archived content.' cta='View subjects' %}
+    {% include 'dashboards/action.html' with route='question_list' title='Question bank' icon='collection' color='exam' copy='Find and review questions across subjects and levels.' cta='Browse questions' %}
+    {% include 'dashboards/action.html' with route='feedback_list' title='Student feedback' icon='chat-left-text' color='results' copy='Follow up on student reports and resolve issues.' cta='Review feedback' %}
 {% endblock %}

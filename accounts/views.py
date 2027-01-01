@@ -1,5 +1,6 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.hashers import check_password
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import (
     PasswordResetView,
@@ -10,7 +11,11 @@ from django.contrib.auth.views import (
 from django.contrib import messages
 from django.views.decorators.http import require_POST
 from django.urls import reverse_lazy
-from django.db.models import Avg, Count
+from django.db import IntegrityError, transaction
+from django.db.models import Avg, Count, Q
+from core.constants import QUESTIONS_PER_TEST
+from feedback.models import Feedback
+from teachers.models import ConductedExam
 
 from .forms import StudentRegisterForm, TeacherRegisterForm, ProfileEditForm
 from .decorators import role_required
@@ -18,15 +23,35 @@ from .models import User
 from subjects.models import Subject, Topic
 from questions.models import Question
 from exams.models import ExamAttempt
+from recommendations.services import get_recommendations
+from notifications.services import Notification, notify
 
 
 # ---------- Registration ----------
 
+def _save_account(form):
+    # The database is authoritative if another request registered the same
+    # address or username between form validation and insertion.
+    if not form.is_valid():
+        return False
+    try:
+        with transaction.atomic():
+            form.save()
+    except IntegrityError:
+        if User.objects.filter(email__iexact=form.cleaned_data['email']).exclude(pk=form.instance.pk).exists():
+            form.add_error('email', 'An account with this email already exists.')
+        elif User.objects.filter(username=form.instance.username).exclude(pk=form.instance.pk).exists():
+            form.add_error('username', 'This username is already taken.')
+        else:
+            raise
+        return False
+    return True
+
+
 def register_student(request):
     form = StudentRegisterForm(request.POST or None)
 
-    if request.method == 'POST' and form.is_valid():
-        form.save()
+    if request.method == 'POST' and _save_account(form):
         messages.success(
             request,
             "Account created successfully. Please log in."
@@ -43,8 +68,7 @@ def register_student(request):
 def register_teacher(request):
     form = TeacherRegisterForm(request.POST or None)
 
-    if request.method == 'POST' and form.is_valid():
-        form.save()
+    if request.method == 'POST' and _save_account(form):
         messages.success(
             request,
             "Registration successful. Your account is awaiting administrator approval."
@@ -68,7 +92,21 @@ def login_view(request):
         username = request.POST.get('username', '').strip()
         password = request.POST.get('password', '')
 
-        user = authenticate(  # checks and returns the User object if there is a match, or None if it fails
+        # A declined applicant cannot sign in to open the notification drawer.
+        # Verify their password before displaying the decision, without starting a session.
+        rejection = Notification.objects.filter(
+            recipient__username=username, recipient__role='teacher',
+            recipient__is_approved=False, recipient__is_active=False,
+            kind=Notification.Kind.REJECTED,
+        ).select_related('recipient').first()
+        if rejection:
+            if check_password(password, rejection.recipient.password):
+                messages.error(request, rejection.message)
+            else:
+                messages.error(request, "Invalid username or password.")
+            return render(request, 'accounts/login.html')
+
+        user = authenticate(
             request,
             username=username,
             password=password
@@ -124,12 +162,13 @@ def _student_certificate_count(student):
     from certificates.models import Certificate
     from certificates.services import sync_student_certificates
     sync_student_certificates(student)
-    return Certificate.objects.filter(student=student).count()
+    return Certificate.objects.filter(student=student, is_revoked=False).count()
 
 
 @role_required('student')
 def student_dashboard(request):
     submitted_attempts = ExamAttempt.objects.filter(
+        exam__isnull=True,
         student=request.user,
         status='submitted',
     )
@@ -143,6 +182,7 @@ def student_dashboard(request):
     )['average'] or 0
 
     topics_started = ExamAttempt.objects.filter(
+        exam__isnull=True,
         student=request.user,
         topic__isnull=False,
     ).values(
@@ -150,7 +190,9 @@ def student_dashboard(request):
     ).distinct().count()
 
     context = {
+        'recommendations': get_recommendations(request.user, limit=2),
         'tests_attempted': tests_attempted,
+        'score_total': QUESTIONS_PER_TEST,
         'average_score': round(average_score, 2),
         'topics_started': topics_started,
 
@@ -164,69 +206,51 @@ def student_dashboard(request):
     )
 
 
-@role_required('teacher')
-def teacher_dashboard(request):
-    context = {
-        'my_questions': Question.objects.filter(
-            created_by=request.user,
-            is_active=True
-        ).count(),
-
-        'global_questions': Question.objects.filter(
-            is_global=True,
-            is_active=True
-        ).count(),
+def _workspace(user, exams):
+    reports = Feedback.visible_to(user).filter(status=Feedback.Status.OPEN)
+    return {
+        'exam_counts': exams.aggregate(**{
+            key: Count('pk', filter=Q(status=key))
+            for key, _ in ConductedExam.STATUS_CHOICES
+        }),
+        'open_feedback': reports.count(),
+        'recent_feedback': reports[:3],
     }
 
-    return render(
-        request,
-        'dashboards/teacher.html',
-        context
-    )
+
+@role_required('teacher')
+def teacher_dashboard(request):
+    exams = request.user.conducted_exams.filter(is_active=True)
+    questions = Question.available_to_teacher(request.user)
+    context = _workspace(request.user, exams)
+    context.update({
+        'my_questions': questions.filter(created_by=request.user).count(),
+        'global_questions': questions.filter(is_global=True).count(),
+        'recent_reports': exams.filter(status='completed').annotate(
+            submissions=Count('participants', filter=Q(participants__status__in=['submitted', 'auto_submitted'])),
+            enrolled=Count('participants'),
+        ).order_by('-updated_at', '-pk')[:3],
+    })
+    return render(request, 'dashboards/teacher.html', context)
 
 
 @role_required('admin')
 def admin_dashboard(request):
-    context = {
-        'total_students': User.objects.filter(
-            role='student'
-        ).count(),
+    pending = User.objects.filter(role='teacher', is_active=True, is_approved=False)
+    questions = Question.objects.filter(is_active=True, subject__is_active=True, topic__is_active=True)
+    context = _workspace(request.user, ConductedExam.objects.filter(is_active=True))
+    context.update({
+        'total_students': User.objects.filter(role='student', is_active=True).count(),
+        'total_teachers': User.objects.filter(role='teacher', is_active=True, is_approved=True).count(),
+        'pending_teachers': pending.count(),
+        'applications': pending.order_by('date_joined', 'pk')[:3],
+        'total_subjects': Subject.objects.filter(is_active=True).count(),
+        'total_topics': Topic.objects.filter(is_active=True, subject__is_active=True).count(),
+        'total_questions': questions.count(),
+        'global_questions': questions.filter(is_global=True, status='approved').count(),
+    })
+    return render(request, 'dashboards/admin.html', context)
 
-        'total_teachers': User.objects.filter(
-            role='teacher'
-        ).count(),
-
-        'pending_teachers': User.objects.filter(
-            role='teacher',
-            is_approved=False
-        ).count(),
-
-        'total_subjects': Subject.objects.filter(
-            is_active=True
-        ).count(),
-
-        'total_topics': Topic.objects.filter(
-            is_active=True
-        ).count(),
-
-        'total_questions': Question.objects.filter(
-            is_active=True
-        ).count(),
-
-        'global_questions': Question.objects.filter(
-            is_global=True,
-            is_active=True
-        ).count(),
-    }
-
-    return render(
-        request,
-        'dashboards/admin.html',
-        context
-    )
-
-
-# ---------- Teacher approval ----------
 
 @role_required('admin')
 def pending_teachers(request):
@@ -245,15 +269,18 @@ def pending_teachers(request):
 
 @role_required('admin')
 @require_POST
+@transaction.atomic
 def approve_teacher(request, pk):
     teacher = get_object_or_404(
-        User,
+        User.objects.select_for_update(),
         pk=pk,
-        role='teacher'
+        role='teacher',
+        is_active=True, is_approved=False,
     )
 
     teacher.is_approved = True
-    teacher.save()
+    teacher.save(update_fields=['is_approved'])
+    notify(teacher, Notification.Kind.APPROVED, 'Your teacher account is approved.', 'teacher_dashboard')
 
     messages.success(
         request,
@@ -265,15 +292,18 @@ def approve_teacher(request, pk):
 
 @role_required('admin')
 @require_POST
+@transaction.atomic
 def reject_teacher(request, pk):
     teacher = get_object_or_404(
-        User,
+        User.objects.select_for_update(),
         pk=pk,
-        role='teacher'
+        role='teacher',
+        is_active=True, is_approved=False,
     )
 
     teacher.is_active = False
-    teacher.save()
+    teacher.save(update_fields=['is_active'])
+    notify(teacher, Notification.Kind.REJECTED, 'Your teacher application was declined.')
 
     messages.info(
         request,
@@ -301,8 +331,7 @@ def edit_profile(request):
         instance=request.user # pre-fills the HTML form on the screen with the user's current data andupdate this specific existing record
     )
 
-    if request.method == 'POST' and form.is_valid():
-        form.save()
+    if request.method == 'POST' and _save_account(form):
 
         messages.success(
             request,

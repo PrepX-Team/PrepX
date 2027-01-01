@@ -9,11 +9,15 @@
       <div class="col-md-6">
         <div class="card h-100 shadow-sm">
           <div class="card-body">
-            <h2 class="h5">{{ certificate.topic.name }}</h2>
-            <p class="mb-1">{{ certificate.topic.subject.name }}</p>
+            <h2 class="h5">{{ certificate.topic_name }}</h2>
+            <p class="mb-1">{{ certificate.subject_name }}</p>
             <p class="text-muted small">Completed: {{ certificate.completed_at|date:'d M Y' }}</p>
             <p class="small text-break">ID: {{ certificate.certificate_id }}</p>
+            {% if certificate.is_revoked %}
+            <p class="text-danger fw-bold">Revoked on {{ certificate.revoked_at|date:'d M Y' }}</p>
+            {% else %}
             <a class="btn btn-primary me-2" href="{% url 'certificate_pdf' certificate.certificate_id %}">Download PDF</a>
+            {% endif %}
             <a class="btn btn-outline-secondary" href="{% url 'certificate_verify' certificate.certificate_id %}">Verify</a>
           </div>
         </div>

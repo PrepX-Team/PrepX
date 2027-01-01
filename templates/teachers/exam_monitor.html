@@ -8,7 +8,7 @@
 
     <div class="mb-4">
 
-        <h4>Exam Monitoring</h4>
+        <h1 class="h3">Exam Monitoring</h1>
 
         <p class="text-muted mb-0">
             {{ exam.exam_name }}
@@ -402,380 +402,81 @@
 
 <script>
 
-function updateExamMonitor() {
-
-    fetch("{% url 'exam_monitor_data' exam.id %}")
-
-        .then(response => {
-
-            if (!response.ok) {
-
-                throw new Error(
-                    'Server returned ' + response.status
-                );
-
-            }
-
-            return response.json();
-
-        })
-
-        .then(data => {
-
-            console.log(
-                'Exam monitor update:',
-                data
-            );
-
-
-            /* =================================================
-               UPDATE EXAM STATUS
-               ================================================= */
-
-            const statusContainer =
-                document.getElementById('exam-status');
-
-
-            if (statusContainer) {
-
-                if (data.exam_status === 'waiting') {
-
-                    statusContainer.innerHTML = `
-                        <span class="badge bg-warning text-dark fs-6">
-                            Waiting for Students
-                        </span>
-                    `;
-
-                }
-
-                else if (data.exam_status === 'ongoing') {
-
-                    statusContainer.innerHTML = `
-                        <span class="badge bg-success fs-6">
-                            Exam Ongoing
-                        </span>
-                    `;
-
-                }
-
-                else if (data.exam_status === 'completed') {
-
-                    statusContainer.innerHTML = `
-                        <span class="badge bg-secondary fs-6">
-                            Exam Completed
-                        </span>
-                    `;
-
-                }
-
-            }
-
-
-            /* =================================================
-               GET PARTICIPANTS
-               ================================================= */
-
-            const participants =
-                data.participants || [];
-
-
-            /* =================================================
-               UPDATE PARTICIPANT COUNT
-               ================================================= */
-
-            const participantCount =
-                document.getElementById(
-                    'participant-count'
-                );
-
-
-            if (participantCount) {
-
-                participantCount.textContent =
-                    participants.length;
-
-            }
-
-
-            /* =================================================
-               UPDATE START EXAM BUTTON
-               ================================================= */
-
-            const startExamBtn =
-                document.getElementById(
-                    'start-exam-btn'
-                );
-
-
-            if (
-                startExamBtn &&
-                data.exam_status === 'waiting'
-            ) {
-
-                startExamBtn.disabled =
-                    participants.length === 0;
-
-            }
-
-
-            /* =================================================
-               UPDATE STUDENT TABLE
-               ================================================= */
-
-            const tbody =
-                document.getElementById(
-                    'participants-body'
-                );
-
-
-            if (!tbody) {
-                return;
-            }
-
-
-            tbody.innerHTML = '';
-
-
-            /* =================================================
-               NO STUDENTS
-               ================================================= */
-
-            if (participants.length === 0) {
-
-                tbody.innerHTML = `
-
-                    <tr>
-
-                        <td
-                            colspan="6"
-                            class="text-muted text-center py-4"
-                        >
-                            No students have joined yet.
-                        </td>
-
-                    </tr>
-
-                `;
-
-                return;
-            }
-
-
-            /* =================================================
-               STUDENTS EXIST
-               ================================================= */
-
-            participants.forEach(
-                (participant, index) => {
-
-
-                    let statusBadge = '';
-
-
-                    /* =================================================
-                       STATUS
-                       ================================================= */
-
-                    if (
-                        participant.status === 'joined'
-                    ) {
-
-                        statusBadge = `
-
-                            <span class="badge bg-primary">
-                                Joined
-                            </span>
-
-                        `;
-
-                    }
-
-                    else if (
-                        participant.status === 'ongoing'
-                    ) {
-
-                        statusBadge = `
-
-                            <span class="badge bg-success">
-                                Ongoing
-                            </span>
-
-                        `;
-
-                    }
-
-                    else if (
-                        participant.status === 'submitted'
-                    ) {
-
-                        statusBadge = `
-
-                            <span class="badge bg-secondary">
-                                Submitted
-                            </span>
-
-                        `;
-
-                    }
-
-                    else if (
-                        participant.status === 'auto_submitted'
-                    ) {
-
-                        statusBadge = `
-
-                            <span class="badge bg-danger">
-                                Auto Submitted
-                            </span>
-
-                        `;
-
-                    }
-
-
-                    /* =================================================
-                       STUDENT NAME
-                       ================================================= */
-
-                    const fullName =
-                        `${participant.first_name || ''} ${participant.last_name || ''}`
-                        .trim();
-
-
-                    let studentName = '';
-
-
-                    if (fullName) {
-
-                        studentName = `
-
-                            <strong>
-                                ${participant.username}
-                            </strong>
-
-                            <div class="small text-muted">
-                                ${fullName}
-                            </div>
-
-                        `;
-
-                    }
-
-                    else {
-
-                        studentName = `
-
-                            <strong>
-                                ${participant.username}
-                            </strong>
-
-                        `;
-
-                    }
-
-
-                    /* =================================================
-                       SCORE
-                       ================================================= */
-
-                    let scoreDisplay = '—';
-
-
-                    if (
-                        participant.status === 'submitted' ||
-                        participant.status === 'auto_submitted'
-                    ) {
-
-                        scoreDisplay = `
-
-                            <strong>
-                                ${participant.score}
-                            </strong>
-
-                            <span class="text-muted">
-                                / ${participant.total_marks}
-                            </span>
-
-                        `;
-
-                    }
-
-
-                    /* =================================================
-                       ADD ROW
-                       ================================================= */
-
-                    tbody.innerHTML += `
-
-                        <tr>
-
-                            <td>
-                                ${index + 1}
-                            </td>
-
-                            <td>
-                                ${studentName}
-                            </td>
-
-                            <td>
-                                ${participant.joined_at}
-                            </td>
-
-                            <td>
-                                ${statusBadge}
-                            </td>
-
-                            <td>
-                                ${scoreDisplay}
-                            </td>
-
-                            <td>
-
-                                <span
-                                    class="badge bg-light text-dark"
-                                >
-                                    ${participant.violation_count}
-                                </span>
-
-                            </td>
-
-                        </tr>
-
-                    `;
-
-                }
-            );
-
-        })
-
-        .catch(error => {
-
-            console.error(
-                'Exam monitoring update failed:',
-                error
-            );
-
-        });
-
+const statusLabels = {
+    waiting: ['Waiting for Students', 'bg-warning text-dark'],
+    ongoing: ['Exam Ongoing', 'bg-success'],
+    completed: ['Exam Completed', 'bg-secondary'],
+};
+const participantLabels = {
+    joined: ['Joined', 'bg-primary'],
+    ongoing: ['Ongoing', 'bg-success'],
+    submitted: ['Submitted', 'bg-secondary'],
+    auto_submitted: ['Auto Submitted', 'bg-danger'],
+};
+
+function monitorElement(tag, text, classes = '') {
+    const element = document.createElement(tag);
+    element.className = classes;
+    element.textContent = text;
+    return element;
 }
 
+function statusBadge([label, classes]) {
+    return monitorElement('span', label, 'badge ' + classes);
+}
 
-/* =============================================================
-   INITIAL UPDATE
-   ============================================================= */
+function renderParticipants(participants) {
+    const tbody = document.getElementById('participants-body');
+    const rows = document.createDocumentFragment();
+    if (!participants.length) {
+        const row = rows.appendChild(document.createElement('tr'));
+        const cell = row.insertCell();
+        cell.colSpan = 6;
+        cell.className = 'text-muted text-center py-4';
+        cell.textContent = 'No students have joined yet.';
+    }
+    participants.forEach((participant, index) => {
+        const row = rows.appendChild(document.createElement('tr'));
+        row.insertCell().textContent = index + 1;
+        const student = row.insertCell();
+        student.append(monitorElement('strong', participant.username));
+        if (participant.full_name) {
+            student.append(monitorElement('div', participant.full_name, 'small text-muted'));
+        }
+        row.insertCell().textContent = participant.joined_at;
+        row.insertCell().append(statusBadge(participantLabels[participant.status]));
+        const score = row.insertCell();
+        if (['submitted', 'auto_submitted'].includes(participant.status)) {
+            score.append(monitorElement('strong', participant.score),
+                monitorElement('span', ' / ' + participant.total_marks, 'text-muted'));
+        } else {
+            score.textContent = '—';
+        }
+        row.insertCell().append(monitorElement('span', participant.violation_count,
+            'badge bg-light text-dark'));
+    });
+    tbody.replaceChildren(rows);
+}
+
+async function updateExamMonitor() {
+    try {
+        const response = await fetch("{% url 'exam_monitor_data' exam.id %}");
+        if (!response.ok) throw new Error('Monitor update failed');
+        const data = await response.json();
+        const label = statusLabels[data.exam_status];
+        if (label) document.getElementById('exam-status').replaceChildren(statusBadge(label));
+        document.getElementById('participant-count').textContent = data.participants.length;
+        const start = document.getElementById('start-exam-btn');
+        if (start) start.disabled = !data.participants.length || data.exam_status !== 'waiting';
+        renderParticipants(data.participants);
+        if (data.exam_status === 'completed') return;
+    } catch (error) {
+        console.error('Exam monitoring update failed', error);
+    }
+    setTimeout(updateExamMonitor, 2000);
+}
 
 updateExamMonitor();
-
-
-/* =============================================================
-   LIVE UPDATE EVERY 2 SECONDS
-   ============================================================= */
-
-setInterval(
-    updateExamMonitor,
-    2000
-);
-
 </script>
 <script>
     /*

@@ -1,3 +1,4 @@
+from django.db.models import Count, Q
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, render
 
@@ -18,6 +19,11 @@ def result_list(request):
         .select_related(
             'practice_attempt__topic__subject',
             'conducted_participant__exam',
+        )
+        .annotate(
+            question_count=Count('conducted_participant__exam__exam_questions', distinct=True),
+            correct_count=Count('conducted_participant__answers', distinct=True,
+                                filter=Q(conducted_participant__answers__is_correct=True)),
         )
         .order_by('-finalized_at')
     )
@@ -58,6 +64,7 @@ def result_detail(request, result_id):
         context_answers = [
             {
                 'order': answer.question_order,
+                'question_id': answer.question_id,
                 'text': answer.question.question_text,
                 'selected': answer.selected_option,
                 'correct': answer.question.correct_option,
@@ -92,35 +99,23 @@ def result_detail(request, result_id):
         )
 
     else:
-        answers = (
-            result.conducted_participant.answers
-            .select_related('exam_question__question')
-            .order_by('exam_question__question_order')
-        )
-
-        context_answers = [
-            {
-                'order': answer.exam_question.question_order,
-                'text': answer.exam_question.question.question_text,
-                'selected': answer.selected_option,
-                'correct': answer.exam_question.question.correct_option,
-                'explanation': answer.exam_question.question.explanation,
-                'status': (
-                    'correct'
-                    if answer.is_correct and answer.selected_option
-                    else (
-                        'unanswered'
-                        if answer.selected_option is None
-                        else 'incorrect'
-                    )
-                ),
-            }
-            for answer in answers
-        ]
-
         participant = result.conducted_participant
-
+        context_answers = []
         if participant.exam.status == 'completed':
+            saved = {answer.exam_question_id: answer for answer in participant.answers.all()}
+            for item in participant.exam.exam_questions.all():
+                answer = saved.get(item.pk)
+                selected = answer.selected_option if answer else None
+                context_answers.append({
+                    'order': item.question_order,
+                    'question_id': item.question_id,
+                    'text': item.snapshot['question_text'],
+                    'selected': selected,
+                    'correct': item.snapshot['correct_option'],
+                    'explanation': item.snapshot['explanation'],
+                    'status': ('unanswered' if not selected else
+                               'correct' if answer.is_correct else 'incorrect'),
+                })
             leaderboard = get_conducted_exam_leaderboard(
                 participant.exam
             )

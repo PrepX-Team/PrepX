@@ -4,93 +4,41 @@ from django.contrib.auth.forms import UserCreationForm
 from .models import User
 
 
-class StudentRegisterForm(UserCreationForm):
+class UniqueEmailMixin:
+    def clean_email(self):
+        email = self.cleaned_data['email'].strip()
+        if email and User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("An account with this email already exists.")
+        return email
+
+
+class StudentRegisterForm(UniqueEmailMixin, UserCreationForm):
     email = forms.EmailField(required=True)
+    role = 'student'
 
     class Meta:
         model = User
-        fields = [
-            'first_name',
-            'last_name',
-            'username',
-            'email',
-            'password1',
-            'password2',
-        ]
+        fields = ['first_name', 'last_name', 'username', 'email', 'password1', 'password2']
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-
         for field in self.fields.values():
             field.widget.attrs['class'] = 'form-control'
 
-    def clean_email(self):
-        email = self.cleaned_data['email']
-
-        if User.objects.filter(email=email).exists():
-            raise forms.ValidationError(
-                "An account with this email already exists."
-            )
-
-        return email
-
     def save(self, commit=True):
         user = super().save(commit=False)
-        user.role = 'student'
-        user.is_approved = True
-
+        user.role = self.role
+        user.is_approved = self.role != 'teacher'
         if commit:
             user.save()
-
         return user
 
 
-class TeacherRegisterForm(UserCreationForm):
-    email = forms.EmailField(required=True)
+class TeacherRegisterForm(StudentRegisterForm):
+    role = 'teacher'
 
+
+class ProfileEditForm(UniqueEmailMixin, forms.ModelForm):
     class Meta:
         model = User
-        fields = [
-            'first_name',
-            'last_name',
-            'username',
-            'email',
-            'password1',
-            'password2',
-        ]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
-        for field in self.fields.values():
-            field.widget.attrs['class'] = 'form-control'  # dynamically injected the Bootstrap form-control CSS class
-
-    def clean_email(self):
-        email = self.cleaned_data['email']
-
-        if User.objects.filter(email=email).exists():
-            raise forms.ValidationError(
-                "An account with this email already exists."
-            )
-
-        return email
-
-    def save(self, commit=True):
-        user = super().save(commit=False)
-        user.role = 'teacher'
-        user.is_approved = False
-
-        if commit:
-            user.save()
-
-        return user
-
-
-class ProfileEditForm(forms.ModelForm):
-    class Meta:
-        model = User
-        fields = [
-            'first_name',
-            'last_name',
-            'email',
-        ]
+        fields = ['first_name', 'last_name', 'email']

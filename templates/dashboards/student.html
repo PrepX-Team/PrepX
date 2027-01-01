@@ -30,10 +30,16 @@
     </div>
     <div class="row g-3 metric-grid">
         <div class="col-6 col-xl-3"><div class="metric-card"><span class="metric-icon icon-amber"><i class="bi bi-clipboard-check"></i></span><span class="metric-label">Tests attempted</span><strong class="metric-value">{{ tests_attempted }}</strong><span class="metric-foot">Completed practice</span></div></div>
-        <div class="col-6 col-xl-3"><div class="metric-card"><span class="metric-icon icon-violet"><i class="bi bi-graph-up-arrow"></i></span><span class="metric-label">Average score</span><strong class="metric-value">{{ average_score }}</strong><span class="metric-foot">Across your tests</span></div></div>
+        <div class="col-6 col-xl-3"><div class="metric-card"><span class="metric-icon icon-violet"><i class="bi bi-graph-up-arrow"></i></span><span class="metric-label">Average score</span><strong class="metric-value">{% if tests_attempted %}{{ average_score }} <small>/ {{ score_total }}</small>{% else %}&mdash;{% endif %}</strong><span class="metric-foot">Across your tests</span></div></div>
         <div class="col-6 col-xl-3"><div class="metric-card"><span class="metric-icon icon-blue"><i class="bi bi-book-half"></i></span><span class="metric-label">Topics started</span><strong class="metric-value">{{ topics_started }}</strong><span class="metric-foot">Areas explored</span></div></div>
         <div class="col-6 col-xl-3"><div class="metric-card"><span class="metric-icon icon-green"><i class="bi bi-award"></i></span><span class="metric-label">Certificates</span><strong class="metric-value">{{ certificates_earned }}</strong><span class="metric-foot">Recognition earned</span></div></div>
     </div>
+
+    <div class="section-heading">
+        <div><span class="section-kicker">PERSONALIZED PRACTICE</span><h2>Recommended for you</h2></div>
+        <a href="{% url 'student_recommendations' %}">All recommendations</a>
+    </div>
+    {% include 'recommendations/cards.html' %}
 
     <div class="section-heading section-heading-actions">
         <div><span class="section-kicker">YOUR NEXT MOVE</span><h2>Keep the momentum</h2></div>

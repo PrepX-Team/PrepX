@@ -53,7 +53,8 @@
                                     </div>
 
                                     <div class="text-muted">
-                                        {{ result.accuracy|floatformat:2 }}%
+                                        Score {% if result.score_percentage != None %}{{ result.score_percentage|floatformat:2 }}%{% else %}N/A{% endif %}
+                                        · Accuracy {% if result.accuracy != None %}{{ result.accuracy|floatformat:2 }}%{% else %}N/A{% endif %}
                                     </div>
                                 </div>
 
@@ -119,7 +120,7 @@
             <div class="card-body text-center py-5">
                 <h5>No results yet</h5>
                 <p class="text-muted mb-0">
-                    Complete a practice test or conducted exam to see your results here.
+                    Complete a practice test or conducted exam to see your results here. <a class="d-block mt-2" href="{% url 'practice_home' %}">Choose a practice test</a>
                 </p>
             </div>
         </div>
