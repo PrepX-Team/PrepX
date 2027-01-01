@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block body_class %}auth-page{% endblock %}
+
+{% block content %}
+<section class="card auth-card" aria-labelledby="auth-heading">
+    <header class="auth-header">
+        <div class="auth-emblem" aria-hidden="true">
+            <i class="bi {% block emblem %}bi-mortarboard-fill{% endblock %}"></i>
+        </div>
+        <h1 id="auth-heading">{% block heading %}{% endblock %}</h1>
+        <p>{% block intro %}{% endblock %}</p>
+    </header>
+
+    {% block auth_content %}
+        <form method="post" class="auth-form">
+            {% csrf_token %}
+            {{ form.non_field_errors }}
+            {% block fields %}
+                {% for field in form %}
+                    {% include 'accounts/auth_field.html' %}
+                {% endfor %}
+            {% endblock %}
+            <button class="btn btn-primary auth-submit" type="submit">
+                {% block submit %}{% endblock %}
+                <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </button>
+        </form>
+    {% endblock %}
+
+    {% block auth_footer %}{% endblock %}
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/auth.js' %}"></script>
+{% endblock %}

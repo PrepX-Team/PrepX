@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django.db import models
 from django.conf import settings
 from core.models import BaseModel
@@ -79,6 +80,27 @@ class ConductedExamQuestion(BaseModel):
     )
 
     question_order = models.PositiveIntegerField()
+    snapshot = models.JSONField(default=dict, editable=False)
+
+    def freeze(self):
+        """Copy the paper once, before students can join."""
+        if not self.snapshot:
+            self.snapshot = {
+                field: getattr(self.question, field)
+                for field in ('question_text', 'option_a', 'option_b', 'option_c',
+                              'option_d', 'correct_option', 'explanation')
+            }
+            self.snapshot['marks'] = str(self.marks)
+
+    def save(self, *args, **kwargs):
+        # Also cover individual imports of already-launched papers.
+        if self._state.adding and self.exam.status != 'draft':
+            self.freeze()
+        super().save(*args, **kwargs)
+
+    @property
+    def paper_marks(self):
+        return Decimal(self.snapshot['marks']) if self.snapshot else self.marks
 
     class Meta:
         constraints = [

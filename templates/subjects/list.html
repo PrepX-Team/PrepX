@@ -1,116 +1,51 @@
 {% extends 'base.html' %}
-
+{% block title %} | Subjects and topics{% endblock %}
 {% block content %}
-
-<div class="d-flex justify-content-between align-items-center mb-4">
-
-    <div>
-        <h4 class="mb-1">Subjects</h4>
-        <p class="text-secondary mb-0">
-            Browse subjects and manage their topics.
-        </p>
+<header class="d-flex flex-wrap gap-3 align-items-center justify-content-between mb-4">
+    <div><span class="section-kicker">CATALOG</span><h1 class="h3 mb-0">Subjects and topics</h1></div>
+    {% if manage %}<a href="{% url 'add_subject' %}" class="btn btn-primary">Add subject</a>{% endif %}
+</header>
+{% if manage %}
+<p class="text-secondary">Deactivation hides content from new practice and exam setup. Past results stay available. Restoring a subject keeps individually deactivated topics hidden.</p>
+{% endif %}
+{% for subject in subjects %}
+<article class="card p-4 mb-3">
+    <div class="d-flex flex-wrap gap-3 align-items-center justify-content-between">
+        <h2 class="h5 mb-0">{{ subject.name }} {% if not subject.is_active %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</h2>
+        <div class="d-flex gap-3 flex-wrap align-items-center">
+        {% if manage %}
+            {% if subject.is_active %}
+            <a href="{% url 'question_list' %}?subject={{ subject.pk }}">Questions</a>
+            <a href="{% url 'add_topic' %}?subject={{ subject.pk }}">Add topic</a>
+            <a href="{% url 'edit_subject' subject.pk %}">Edit subject</a>
+            <form action="{% url 'delete_subject' subject.pk %}" method="post" onsubmit="return confirm('Deactivate this subject and hide its topics?')">
+                {% csrf_token %}<button class="btn btn-sm btn-outline-danger">Deactivate subject</button>
+            </form>
+            {% else %}
+            <form action="{% url 'restore_subject' subject.pk %}" method="post">
+                {% csrf_token %}<button class="btn btn-sm btn-outline-primary">Restore subject</button>
+            </form>
+            {% endif %}
+        {% else %}<a href="{% url 'practice_topics' subject.pk %}">Practice topics</a>{% endif %}
+        </div>
     </div>
-
-    {% if user.role == 'admin' %}
-
-        <div class="d-flex gap-2">
-
-            <a href="{% url 'add_subject' %}" class="btn btn-primary">
-                <i class="bi bi-plus-circle"></i>
-                Add Subject
-            </a>
-
-            <a href="{% url 'add_topic' %}" class="btn btn-outline-primary">
-                <i class="bi bi-plus-circle"></i>
-                Add Topic
-            </a>
-
-        </div>
-
-    {% endif %}
-
-</div>
-
-
-<div class="row g-3">
-
-    {% for subject in subjects %}
-
-        <div class="col-md-4">
-
-            <div class="card card-stat h-100">
-
-                <div class="card-body">
-
-                    <div class="d-flex justify-content-between">
-
-                        <h5 class="card-title">
-                            {{ subject.name }}
-                        </h5>
-
-                        <span class="badge bg-secondary">
-                            {{ subject.topic_count }} Topics
-                        </span>
-
-                    </div>
-
-
-                    <p class="text-secondary small">
-                        {{ subject.topic_count }}
-                        active topic{{ subject.topic_count|pluralize }}
-                    </p>
-
-
-                    <div class="d-flex flex-wrap gap-2">
-
-                        <a
-                            href="{% url 'question_list' %}?subject={{ subject.id }}"
-                            class="btn btn-outline-primary btn-sm"
-                        >
-                            <i class="bi bi-question-circle"></i>
-                            View Questions
-                        </a>
-
-                        {% if user.role == 'admin' %}
-
-                            <a
-                                href="{% url 'edit_subject' subject.id %}"
-                                class="btn btn-outline-secondary btn-sm"
-                            >
-                                <i class="bi bi-pencil"></i>
-                                Edit
-                            </a>
-
-                            <a
-                                href="{% url 'delete_subject' subject.id %}"
-                                class="btn btn-outline-danger btn-sm"
-                                onclick="return confirm('Deactivate this subject?')"
-                            >
-                                Deactivate
-                            </a>
-
-                        {% endif %}
-
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-    {% empty %}
-
-        <div class="col-12">
-
-            <div class="text-center py-5 text-secondary">
-                No subjects available.
-            </div>
-
-        </div>
-
-    {% endfor %}
-
-</div>
-
+    {% for topic in subject.topics.all %}
+    <div class="d-flex flex-wrap gap-3 align-items-center border-top mt-3 pt-3">
+        <span class="me-auto">{{ topic.name }} {% if not topic.is_active %}<span class="badge text-bg-secondary">Inactive</span>{% endif %}</span>
+        {% if manage and subject.is_active %}
+            {% if topic.is_active %}
+            <a href="{% url 'edit_topic' topic.pk %}">Edit topic</a>
+            <form action="{% url 'deactivate_topic' topic.pk %}" method="post">
+                {% csrf_token %}<button class="btn btn-sm btn-outline-danger">Deactivate topic</button>
+            </form>
+            {% else %}
+            <form action="{% url 'restore_topic' topic.pk %}" method="post">
+                {% csrf_token %}<button class="btn btn-sm btn-outline-primary">Restore topic</button>
+            </form>
+            {% endif %}
+        {% endif %}
+    </div>
+    {% empty %}<p class="text-secondary mb-0 mt-3">No topics available.</p>{% endfor %}
+</article>
+{% empty %}<div class="card p-4">No subjects available. <a class="d-block mt-2" href="{% url 'role_redirect' %}">Return to overview</a></div>{% endfor %}
 {% endblock %}

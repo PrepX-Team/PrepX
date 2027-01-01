@@ -8,7 +8,7 @@
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
-        <h4 class="mb-1">Test Result</h4>
+        <h1 class="h3 mb-1">Test Result</h1>
         <p class="text-secondary mb-0">
             {{ attempt.topic.subject.name }}
             — {{ attempt.topic.name }}
@@ -32,7 +32,7 @@
             </div>
 
             <div class="fs-4 fw-bold">
-                {{ attempt.score }} / 20
+                {{ attempt.score }} / {{ score_total }}
             </div>
         </div>
 
@@ -132,7 +132,7 @@
 
         <p class="text-secondary mb-0">
             Test {{ attempt.test_number|add:1 }} is locked.
-            Score at least 75% to unlock the next test.
+            Reach {{ unlock_percentage }}% accuracy to unlock the next test.
         </p>
 
     {% endif %}
@@ -229,6 +229,9 @@
 
     </div>
 
+    {% if attempt.result %}
+        <a href="{% url 'feedback_submit' %}?result={{ attempt.result.pk }}&amp;question={{ a.question_id }}" class="mt-2">Report question</a>
+    {% endif %}
 </div>
 
 {% empty %}

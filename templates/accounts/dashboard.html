@@ -4,5 +4,7 @@
 <p>Role: {{ user.role }}</p>
 
 <a href="{% url 'subject_list' %}" class="btn btn-secondary btn-sm">Subjects</a>
+{% if user.role != 'student' %}
 <a href="{% url 'question_list' %}" class="btn btn-secondary btn-sm">Questions</a>
+{% endif %}
 {% endblock %}

@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block content %}
-<h3>{% if editing %}Edit{% else %}Add{% endif %} Question</h3>
+<h1 class="h3">{% if editing %}Edit{% else %}Add{% endif %} Question</h1>
 
 <form method="post">
     {% csrf_token %}

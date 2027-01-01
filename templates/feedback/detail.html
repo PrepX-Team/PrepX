@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %} · Feedback #{{ report.pk }}{% endblock %}
+{% block content %}
+<div class="mx-auto portal-narrow">
+    <a href="{% url 'feedback_list' %}">← All feedback</a>
+    <article class="card p-4 my-3">
+        <span class="section-kicker">FEEDBACK #{{ report.pk }} · {{ report.get_status_display|upper }}</span>
+        <h1 class="h3 mt-2">{{ report.get_category_display }}</h1>
+        <p class="small text-secondary">{{ report.student.username }} · {{ report.created_at|date:"d M Y, g:i A" }}</p>
+        {% if report.exam %}<p>Exam · {{ report.exam.exam_name }}</p>{% endif %}
+        {% if report.question %}<blockquote class="bg-light p-3">Question #{{ report.question_id }} · {{ report.question_text }}</blockquote>{% endif %}
+        <div>{{ report.message|linebreaksbr }}</div>
+        {% if user.role == 'student' and report.result_id %}<a class="mt-3" href="{% url 'result_detail' report.result_id %}">View linked result</a>{% endif %}
+    </article>
+    {% for update in updates %}
+    <article class="card p-3 mb-2">
+        <div class="small text-secondary">{{ update.reviewer.username|default:"Reviewer" }} · {{ update.created_at|date:"d M Y, g:i A" }}</div>
+        <strong class="my-1">{{ update.get_status_display }}</strong>
+        {{ update.response|linebreaksbr }}
+    </article>
+    {% endfor %}
+    {% if form %}<form method="post" class="card mt-4 p-4">
+        {% csrf_token %}<h2 class="h5">Review feedback</h2>
+        <p class="small text-muted">Status changes and responses are visible to the student.</p>
+        {{ form.as_p }}
+        <button class="btn btn-primary align-self-start">Save update</button>
+    </form>{% endif %}
+</div>
+{% endblock %}

@@ -1,5 +1,6 @@
 from django.contrib import admin
 
+from .forms import ConductedExamForm
 from .models import (
     ConductedExam,
     ConductedExamQuestion,
@@ -12,8 +13,24 @@ from .models import (
 # CONDUCTED EXAM
 # =========================================================
 
+class AdminExamForm(ConductedExamForm):
+    class Meta(ConductedExamForm.Meta):
+        fields = '__all__'
+
+
 @admin.register(ConductedExam)
 class ConductedExamAdmin(admin.ModelAdmin):
+    form = AdminExamForm
+    # Status transitions and the paper freeze belong to the teacher workflow.
+    readonly_fields = ('status', 'exam_key', 'started_at', 'ends_at')
+
+    def has_delete_permission(self, request, obj=None):
+        # Use the locked, owner-scoped draft deletion workflow.
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return (obj is None or obj.status == 'draft') and super().has_change_permission(request, obj)
+
 
     list_display = (
         'exam_name',
@@ -47,6 +64,16 @@ class ConductedExamAdmin(admin.ModelAdmin):
 
 @admin.register(ConductedExamQuestion)
 class ConductedExamQuestionAdmin(admin.ModelAdmin):
+    # Use the transactional draft editor for all paper changes.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
 
     list_display = (
         'exam',

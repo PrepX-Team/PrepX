@@ -17,9 +17,26 @@ ENV/
 *.pot
 *.pyc
 
-# SQLite database
-db.sqlite3
-db.sqlite3-journal
+# Local databases and sidecars
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+backups/
+
+# Test and coverage output
+.coverage
+.coverage.*
+coverage.xml
+coverage.json
+lcov.info
+htmlcov/
+coverage/
+.pytest_cache/
 
 # Media & static files (optional)
 media/
@@ -31,6 +48,7 @@ staticfiles/
 .env
 .env.*
 !.env.example
+LOCAL_CREDENTIALS.md
 
 # =========================
 # IDEs / EDITORS
@@ -65,6 +83,3 @@ desktop.ini
 *.sqlite3.bak
 *.bak
 .venv/
-
-# Local development and viva notes
-SIMPLE_CODE_GUIDE.md

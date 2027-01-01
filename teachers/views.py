@@ -1,6 +1,7 @@
-from decimal import Decimal, InvalidOperation
-from .reporting import build_exam_report, export_csv, export_excel
+from decimal import Decimal
+from .reporting import build_exam_report, export_csv, export_excel, report_charts
 from results.services import (
+    ExamStateError, finish_conducted_exam,
     get_conducted_exam_leaderboard,
     get_conducted_exam_summary,
 )
@@ -8,29 +9,26 @@ import secrets
 import os
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
+from django.core.paginator import Paginator
+from django.views.decorators.http import require_POST
+from core.locking import exam_transaction
 from django.shortcuts import get_object_or_404, redirect, render
 import string
 from xml.sax.saxutils import escape
 from accounts.decorators import role_required
+from notifications.services import exam_published
 from questions.models import Question
 from subjects.models import Subject, Topic
-from .forms import ConductedExamForm
-from .models import ConductedExam, ConductedExamQuestion
+from .forms import ConductedExamForm, parse_selection
+from core.validation import question_filters
+from .locking import locked_exam
+from django.core.exceptions import ValidationError
+from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden
 from django.http import JsonResponse
 from django.utils import timezone
 from datetime import timedelta
-from django.db import transaction
-from .models import (
-    ConductedExam,
-    ConductedExamQuestion,
-    ConductedExamParticipant,
-)
-from teachers.models import (
-    ConductedExam,
-    ConductedExamParticipant,
-    ConductedExamAnswer,
-)
+from .models import ConductedExam, ConductedExamQuestion
 from django.conf import settings
 from django.http import HttpResponse
 from reportlab.lib import colors
@@ -48,617 +46,151 @@ from reportlab.platypus import (
     KeepTogether,
 )
 
+def _owned_exam_for_update(request, exam_id):
+    try:
+        return locked_exam(pk=exam_id, teacher=request.user)
+    except ConductedExam.DoesNotExist as exc:
+        raise Http404 from exc
+
+
 @role_required('teacher')
-def create_exam(request):
+def exam_list(request):
+    status = request.GET.get('status', '')
+    if status and status not in dict(ConductedExam.STATUS_CHOICES):
+        return HttpResponseBadRequest('Unknown exam status.')
+    exams = request.user.conducted_exams.all()
+    counts = dict(exams.order_by().values_list('status').annotate(total=Count('pk')))
+    if status:
+        exams = exams.filter(status=status)
+    exams = exams.annotate(question_count=Count('exam_questions')).order_by('-updated_at', '-pk')
+    return render(request, 'teachers/exam_list.html', {
+        'status': status,
+        'tabs': [(key, label, counts.get(key, 0)) for key, label in ConductedExam.STATUS_CHOICES],
+        'page_obj': Paginator(exams, 15).get_page(request.GET.get('page')),
+    })
 
-    form = ConductedExamForm(
-        request.POST or None
-    )
 
+@role_required('teacher')
+@exam_transaction
+def create_exam(request, exam_id=None):
+    exam = None
+    if exam_id is not None:
+        exam = (_owned_exam_for_update(request, exam_id) if request.method == 'POST'
+                else get_object_or_404(ConductedExam, pk=exam_id, teacher=request.user))
+        if exam.status != 'draft':
+            return HttpResponseForbidden('Only draft exams can be edited.')
+
+    form = ConductedExamForm(request.POST if request.method == 'POST' else None, instance=exam)
     if request.method == 'POST' and form.is_valid():
-
         exam = form.save(commit=False)
         exam.teacher = request.user
         exam.save()
+        return redirect('teacher_select_exam_questions', exam_id=exam.pk)
 
-        return redirect(
-            'teacher_select_exam_questions',
-            exam_id=exam.id,
-        )
+    return render(request, 'teachers/create_exam.html', {'form': form, 'editing': exam is not None})
 
-    return render(
-        request,
-        'teachers/create_exam.html',
-        {'form': form}
-    )
+
+@role_required('teacher')
+@require_POST
+@exam_transaction
+def delete_draft(request, exam_id):
+    exam = _owned_exam_for_update(request, exam_id)
+    if (exam.status != 'draft' or exam.exam_key or exam.started_at or exam.ends_at
+            or exam.participants.exists() or exam.exam_questions.exclude(snapshot={}).exists()):
+        return HttpResponseForbidden('Only unlaunched drafts can be deleted.')
+    exam.delete()
+    request.session.pop(f'prepx_exam_{exam_id}_selection_v2', None)
+    messages.success(request, 'Draft deleted. Your question bank is unchanged.')
+    return redirect('teacher_exam_list')
+
 
 @role_required('teacher')
 def select_exam_questions(request, exam_id):
-
-    # =========================================================
-    # GET EXAM
-    # =========================================================
-
-    exam = get_object_or_404(
-        ConductedExam,
-        pk=exam_id,
-        teacher=request.user,
-    )
-
-
-    # =========================================================
-    # SESSION KEY
-    # =========================================================
-
-    selection_session_key = (
-        f'prepx_exam_{exam.id}_selected_questions'
-    )
-
-
-    # =========================================================
-    # LOAD TEMPORARY SELECTION
-    # =========================================================
-
-    selected_questions = request.session.get(
-        selection_session_key,
-        {}
-    )
-
-
-    # Make sure session data is a dictionary.
-
-    if not isinstance(
-        selected_questions,
-        dict
-    ):
-
-        selected_questions = {}
-
-
-    # =========================================================
-    # RESTORE DATABASE QUESTIONS
-    # =========================================================
-    #
-    # If this exam already has questions saved in DB and
-    # session does not have selection yet, restore them.
-    #
-    # =========================================================
-
-    if not selected_questions:
-
-        existing_questions = (
-            ConductedExamQuestion.objects.filter(
-                exam=exam
-            ).order_by(
-                'question_order'
-            )
-        )
-
-
-        for exam_question in existing_questions:
-
-            selected_questions[
-                str(
-                    exam_question.question_id
-                )
-            ] = str(
-                exam_question.marks
-            )
-
-
-        if selected_questions:
-
-            request.session[
-                selection_session_key
-            ] = selected_questions
-
-            request.session.modified = True
-
-
-    # =========================================================
-    # FILTER VALUES
-    # =========================================================
-
-    source = request.GET.get(
-        'source',
-        'all'
-    ).strip()
-
-
-    subject_id = request.GET.get(
-        'subject',
-        ''
-    ).strip()
-
-
-    topic_id = request.GET.get(
-        'topic',
-        ''
-    ).strip()
-
-
-    difficulty = request.GET.get(
-        'difficulty',
-        ''
-    ).strip()
-
-
-    search = request.GET.get(
-        'search',
-        ''
-    ).strip()
-
-
-    # =========================================================
-    # RESTORE SELECTION SENT BY FILTER FORM
-    # =========================================================
-    #
-    # When Apply Filters is clicked, the currently selected
-    # questions are sent through hidden GET fields.
-    #
-    # These are merged into the existing session selection.
-    #
-    # =========================================================
-
-    carried_question_ids = request.GET.getlist(
-        'selected_questions'
-    )
-
-
-    if carried_question_ids:
-
-        for question_id in carried_question_ids:
-
-            question_id = str(
-                question_id
-            )
-
-
-            marks_value = request.GET.get(
-                f'selected_marks_{question_id}',
-                '1'
-            ).strip()
-
-
-            if not marks_value:
-
-                marks_value = '1'
-
-
-            selected_questions[
-                question_id
-            ] = marks_value
-
-
-        request.session[
-            selection_session_key
-        ] = selected_questions
-
-        request.session.modified = True
-
-
-    # =========================================================
-    # QUESTIONS QUERY
-    # =========================================================
-
-    questions = Question.objects.filter(
-        Q(is_global=True)
-        |
-        Q(created_by=request.user),
-        is_active=True,
-    ).select_related(
-        'subject',
-        'topic',
-    )
-
-
-    # =========================================================
-    # SOURCE FILTER
-    # =========================================================
-
-    if source == 'global':
-
-        questions = questions.filter(
-            is_global=True
-        )
-
-
-    elif source == 'own':
-
-        questions = questions.filter(
-            created_by=request.user,
-            is_global=False,
-        )
-
-
-    # =========================================================
-    # SUBJECT FILTER
-    # =========================================================
-
-    if subject_id:
-
-        questions = questions.filter(
-            subject_id=subject_id
-        )
-
-
-    # =========================================================
-    # TOPIC FILTER
-    # =========================================================
-
-    if topic_id:
-
-        questions = questions.filter(
-            topic_id=topic_id
-        )
-
-
-    # =========================================================
-    # DIFFICULTY FILTER
-    # =========================================================
-
-    if difficulty:
-
-        questions = questions.filter(
-            difficulty_level=difficulty
-        )
-
-
-    # =========================================================
-    # SEARCH FILTER
-    # =========================================================
-
-    if search:
-
-        questions = questions.filter(
-            Q(
-                question_text__icontains=search
-            )
-            |
-            Q(
-                explanation__icontains=search
-            )
-        )
-
-
-    # =========================================================
-    # ORDER QUESTIONS
-    # =========================================================
-
-    questions = questions.order_by(
-        'subject__name',
-        'topic__name',
-        'id',
-    )
-
-
-    # =========================================================
-    # MARK SELECTED QUESTIONS
-    # =========================================================
-
-    for question in questions:
-
-        question_id = str(
-            question.id
-        )
-
-
-        question.is_selected = (
-            question_id in selected_questions
-        )
-
-
-        question.selected_marks = (
-            selected_questions.get(
-                question_id,
-                '1'
-            )
-        )
-
-
-    # =========================================================
-    # SUBJECTS
-    # =========================================================
-
-    subjects = Subject.objects.filter(
-        is_active=True
-    ).order_by(
-        'name'
-    )
-
-
-    # =========================================================
-    # TOPICS
-    # =========================================================
-
-    topics = Topic.objects.filter(
-        is_active=True
-    ).select_related(
-        'subject'
-    ).order_by(
-        'subject__name',
-        'name',
-    )
-
-
-    # =========================================================
-    # DIFFICULTY LEVELS
-    # =========================================================
-
-    difficulty_levels = range(
-        1,
-        11
-    )
-
-
-    # =========================================================
-    # POST - CONTINUE
-    # =========================================================
-
+    exam = get_object_or_404(ConductedExam, pk=exam_id, teacher=request.user)
+    if exam.status != 'draft':
+        return HttpResponseForbidden('Questions are locked after launch.')
+
+    # Both buttons submit the entire selection, including off-screen questions.
+    # An empty selection is meaningful and must never reload the saved paper.
+    key = f'prepx_exam_{exam.pk}_selection_v2'
+    filtering = request.method == 'POST' and request.POST.get('action') == 'filter'
+    params = request.GET.copy()
     if request.method == 'POST':
-
-        selected_ids = request.POST.getlist(
-            'questions'
-        )
-
-
-        # =====================================================
-        # CURRENT FILTERED PAGE QUESTION IDS
-        # =====================================================
-
-        current_page_question_ids = {
-            str(question.id)
-            for question in questions
-        }
-
-
-        # =====================================================
-        # REMOVE ONLY UNCHECKED QUESTIONS FROM
-        # CURRENT FILTERED PAGE
-        # =====================================================
-
-        for question_id in current_page_question_ids:
-
-            if question_id not in selected_ids:
-
-                selected_questions.pop(
-                    question_id,
-                    None
-                )
-
-
-        # =====================================================
-        # ADD / UPDATE CURRENT PAGE SELECTION
-        # =====================================================
-
-        for question_id in selected_ids:
-
-            question_id = str(
-                question_id
-            )
-
-
-            marks_value = request.POST.get(
-                f'marks_{question_id}',
-                '1'
-            ).strip()
-
-
-            if not marks_value:
-
-                marks_value = '1'
-
-
-            selected_questions[
-                question_id
-            ] = marks_value
-
-
-        # =====================================================
-        # SAVE SESSION
-        # =====================================================
-
-        request.session[
-            selection_session_key
-        ] = selected_questions
-
-        request.session.modified = True
-
-
-        # =====================================================
-        # CHECK SELECTION
-        # =====================================================
-
-        if not selected_questions:
-
-            messages.error(
-                request,
-                'Please select at least one question.'
-            )
-
-
+        params.update(request.POST)
+    source = params.get('source', 'all').strip()
+    if source not in ('all', 'own', 'global'):
+        return HttpResponseBadRequest('Invalid question source.')
+    allowed = Question.available_to_teacher(request.user)
+    try:
+        filters = question_filters(params)
+        if request.method == 'POST':
+            selected = parse_selection(request.POST)
+        elif 'selected_questions' in params or 'selection_complete' in params:
+            # Accept bookmarks made with the previous filter form as a complete set.
+            selected = parse_selection(params, carried=True)
+        elif key in request.session:
+            selected = request.session[key]
         else:
+            selected = {str(item.question_id): str(item.marks) for item in exam.exam_questions.all()}
+    except (ValueError, ValidationError):
+        return HttpResponseBadRequest('Invalid question filter, ID or marks. Use 0.01 to 9999.99 marks.')
 
-            final_selected_ids = list(
-                selected_questions.keys()
-            )
+    if request.method == 'POST' and not filtering and selected:
+        with transaction.atomic():
+            locked = _owned_exam_for_update(request, exam_id)
+            if locked.status != 'draft':
+                return HttpResponseForbidden('Questions are locked after launch.')
+            valid_ids = set(allowed.filter(pk__in=selected).values_list('pk', flat=True))
+            if len(valid_ids) != len(selected):
+                return HttpResponseBadRequest('One or more selected questions are unavailable.')
+            locked.exam_questions.all().delete()
+            ConductedExamQuestion.objects.bulk_create([
+                ConductedExamQuestion(exam=locked, question_id=int(pk),
+                                      marks=Decimal(marks), question_order=order)
+                for order, (pk, marks) in enumerate(selected.items(), 1)
+            ])
+        request.session.pop(key, None)
+        messages.success(request, 'Questions saved successfully.')
+        return redirect('teacher_review_exam', exam_id=exam.pk)
 
+    valid = {str(pk) for pk in allowed.filter(pk__in=selected).values_list('pk', flat=True)}
+    if len(valid) != len(selected):
+        if filtering:
+            return HttpResponseBadRequest('One or more selected questions are unavailable.')
+        selected = {pk: marks for pk, marks in selected.items() if pk in valid}
+        messages.warning(request, 'Unavailable questions were removed from your selection.')
+    if request.method == 'POST':
+        request.session[key] = selected
+        if not filtering:
+            messages.error(request, 'Please select at least one question.')
 
-            # =================================================
-            # VALIDATE QUESTION ACCESS
-            # =================================================
+    search = params.get('search', '').strip()
+    questions = allowed.filter(**filters).select_related('subject', 'topic')
+    if source == 'global':
+        questions = questions.filter(is_global=True)
+    elif source == 'own':
+        questions = questions.filter(is_global=False)
+    if search:
+        questions = questions.filter(Q(question_text__icontains=search) | Q(explanation__icontains=search))
+    questions = questions.order_by('subject__name', 'topic__name', 'id')
+    hidden = selected.copy()
+    for question in questions:
+        pk = str(question.pk)
+        question.is_selected = pk in selected
+        question.selected_marks = hidden.pop(pk, '1')
 
-            allowed_questions = Question.objects.filter(
-                Q(is_global=True)
-                |
-                Q(created_by=request.user),
-                is_active=True,
-                id__in=final_selected_ids,
-            )
+    return render(request, 'teachers/select_exam_questions.html', {
+        'exam': exam, 'questions': questions,
+        'subjects': Subject.objects.filter(is_active=True),
+        'topics': Topic.objects.filter(is_active=True, subject__is_active=True).select_related('subject'),
+        'difficulty_levels': range(1, 11), 'source': source, 'search': search,
+        'selected_subject': params.get('subject', ''),
+        'selected_topic': params.get('topic', ''),
+        'selected_difficulty': params.get('difficulty', ''),
+        'hidden_questions': hidden, 'selected_questions': selected,
+        'selected_question_count': len(selected),
+    })
 
-
-            allowed_map = {
-                str(question.id): question
-                for question in allowed_questions
-            }
-
-
-            if (
-                len(allowed_map)
-                != len(final_selected_ids)
-            ):
-
-                messages.error(
-                    request,
-                    'One or more selected questions are not available to you.'
-                )
-
-
-            else:
-
-                selected_exam_questions = []
-
-
-                # =============================================
-                # VALIDATE MARKS
-                # =============================================
-
-                try:
-
-                    for order, question_id in enumerate(
-                        final_selected_ids,
-                        start=1
-                    ):
-
-                        marks_value = (
-                            selected_questions.get(
-                                question_id,
-                                '1'
-                            )
-                        )
-
-
-                        marks = Decimal(
-                            marks_value
-                        )
-
-
-                        if marks <= 0:
-
-                            raise ValueError
-
-
-                        selected_exam_questions.append(
-                            ConductedExamQuestion(
-                                exam=exam,
-                                question=allowed_map[
-                                    question_id
-                                ],
-                                marks=marks,
-                                question_order=order,
-                            )
-                        )
-
-
-                except (
-                    InvalidOperation,
-                    ValueError,
-                    TypeError,
-                ):
-
-                    messages.error(
-                        request,
-                        'Every selected question must have marks greater than 0.'
-                    )
-
-
-                else:
-
-                    # =========================================
-                    # SAVE TO DATABASE
-                    # =========================================
-
-                    with transaction.atomic():
-
-                        ConductedExamQuestion.objects.filter(
-                            exam=exam
-                        ).delete()
-
-
-                        ConductedExamQuestion.objects.bulk_create(
-                            selected_exam_questions
-                        )
-
-
-                    # =================================================
-                    # KEEP SESSION
-                    # =================================================
-                    #
-                    # Required so Review -> Back can restore
-                    # selected questions.
-                    #
-                    # =================================================
-
-                    messages.success(
-                        request,
-                        'Questions saved successfully.'
-                    )
-
-
-                    return redirect(
-                        'teacher_review_exam',
-                        exam_id=exam.id,
-                    )
-
-
-    # =========================================================
-    # FINAL SELECTED IDS
-    # =========================================================
-
-    selected_question_ids = list(
-        selected_questions.keys()
-    )
-
-
-    # =========================================================
-    # RENDER TEMPLATE
-    # =========================================================
-
-    return render(
-        request,
-        'teachers/select_exam_questions.html',
-        {
-            'exam': exam,
-
-            'questions': questions,
-
-            'subjects': subjects,
-
-            'topics': topics,
-
-            'difficulty_levels': difficulty_levels,
-
-            'source': source,
-
-            'selected_subject': subject_id,
-
-            'selected_topic': topic_id,
-
-            'selected_difficulty': difficulty,
-
-            'search': search,
-
-            'selected_questions': selected_questions,
-
-            'selected_question_ids': (
-                selected_question_ids
-            ),
-
-            'selected_question_count': (
-                len(selected_question_ids)
-            ),
-        }
-    )
 
 @role_required('teacher')
 def review_exam(request, exam_id):
@@ -683,7 +215,7 @@ def review_exam(request, exam_id):
     total_questions = selected_questions.count()
 
     total_marks = sum(
-        item.marks
+        item.paper_marks
         for item in selected_questions
     )
 
@@ -699,86 +231,45 @@ def review_exam(request, exam_id):
     )
 
 @role_required('teacher')
+@transaction.atomic
 def launch_exam(request, exam_id):
-
     if request.method != 'POST':
-        return redirect(
-            'teacher_review_exam',
-            exam_id=exam_id,
-        )
-
-    exam = get_object_or_404(
-        ConductedExam,
-        pk=exam_id,
-        teacher=request.user,
-    )
-
-    # Exam must still be in draft state.
+        return redirect('teacher_review_exam', exam_id=exam_id)
+    exam = _owned_exam_for_update(request, exam_id)
     if exam.status != 'draft':
+        messages.error(request, 'This exam cannot be launched.')
+        return redirect('teacher_review_exam', exam_id=exam_id)
+    questions = list(exam.exam_questions.select_related('question'))
+    if not questions:
+        messages.error(request, 'You must select at least one question.')
+        return redirect('teacher_review_exam', exam_id=exam_id)
+    if Question.available_to_teacher(request.user).filter(
+        pk__in=[item.question_id for item in questions],
+    ).count() != len(questions):
+        messages.error(request, 'Remove unavailable questions before launching.')
+        return redirect('teacher_select_exam_questions', exam_id=exam_id)
+    if any(item.question.correct_option not in ('A', 'B', 'C', 'D')
+           or item.marks <= 0 for item in questions):
+        messages.error(request, 'Check answer keys and marks before launching.')
+        return redirect('teacher_review_exam', exam_id=exam_id)
+    if max(sum(item.marks for item in questions), exam.negative_marks * len(questions)) >= 1000000:
+        messages.error(request, 'The possible score exceeds the supported marks range.')
+        return redirect('teacher_review_exam', exam_id=exam_id)
+    for item in questions:
+        item.freeze()
+    ConductedExamQuestion.objects.bulk_update(questions, ['snapshot'])
 
-        messages.error(
-            request,
-            'This exam cannot be launched.'
-        )
-
-        return redirect(
-            'teacher_review_exam',
-            exam_id=exam.id,
-        )
-
-    # At least one question is required.
-    if not ConductedExamQuestion.objects.filter(
-        exam=exam
-    ).exists():
-
-        messages.error(
-            request,
-            'You must select at least one question.'
-        )
-
-        return redirect(
-            'teacher_review_exam',
-            exam_id=exam.id,
-        )
-
-    # Generate a unique 6-character exam key.
     alphabet = string.ascii_uppercase + string.digits
-
     while True:
-
-        exam_key = ''.join(
-            secrets.choice(alphabet)
-            for _ in range(6)
-        )
-
-        if not ConductedExam.objects.filter(
-            exam_key=exam_key
-        ).exists():
-
+        exam.exam_key = ''.join(secrets.choice(alphabet) for _ in range(6))
+        if not ConductedExam.objects.filter(exam_key=exam.exam_key).exists():
             break
+    exam.status = 'waiting'
+    exam.save(update_fields=['exam_key', 'status', 'updated_at'])
+    exam_published(exam)
+    messages.success(request, 'Exam launched successfully.')
+    return redirect('teacher_exam_monitor', exam_id=exam.pk)
 
-    with transaction.atomic():
-
-        exam.exam_key = exam_key
-        exam.status = 'waiting'
-
-        exam.save(
-            update_fields=[
-                'exam_key',
-                'status',
-                'updated_at',
-            ]
-        )
-
-    messages.success(
-        request,
-        'Exam launched successfully.'
-    )
-
-    return redirect(
-        'teacher_exam_monitor',
-        exam_id=exam.id,
-    )
 
 @role_required('teacher')
 def exam_monitor(request, exam_id):
@@ -802,8 +293,6 @@ def exam_monitor(request, exam_id):
         }
     )
 
-from django.utils import timezone
-
 
 @role_required('teacher')
 def exam_monitor_data(request, exam_id):
@@ -813,6 +302,10 @@ def exam_monitor_data(request, exam_id):
         pk=exam_id,
         teacher=request.user,
     )
+
+    if (exam.status == 'ongoing' and exam.ends_at and timezone.now() >= exam.ends_at
+            and exam.participants.filter(status='ongoing').exists()):
+        finish_conducted_exam(exam.pk, request.user.pk, timeout_only=True)
 
     participants = (
         exam.participants
@@ -831,13 +324,7 @@ def exam_monitor_data(request, exam_id):
 
                     'username': participant.student.username,
 
-                    'first_name': participant.student.first_name,
-
-                    'last_name': participant.student.last_name,
-
-                    # =========================================
-                    # CONVERT UTC → ASIA/KOLKATA
-                    # =========================================
+                    'full_name': participant.student.get_full_name(),
 
                     'joined_at': (
                         timezone.localtime(
@@ -885,6 +372,8 @@ def previous_exam_monitor(request, exam_id):
         request,
         'teachers/previous_exam_monitor.html',
         {
+            'charts': report_charts(exam, leaderboard),
+            'possible_marks': sum(q.paper_marks for q in exam.exam_questions.all()),
             'exam': exam,
             'participants': participants,
             'leaderboard': leaderboard,
@@ -893,362 +382,39 @@ def previous_exam_monitor(request, exam_id):
     )
 
 @role_required('teacher')
+@transaction.atomic
 def start_exam(request, exam_id):
-
     if request.method != 'POST':
-        return redirect(
-            'teacher_exam_monitor',
-            exam_id=exam_id,
-        )
-
-    exam = get_object_or_404(
-        ConductedExam,
-        pk=exam_id,
-        teacher=request.user,
-    )
-
-    # Exam must be waiting for students.
-    if exam.status != 'waiting':
-
-        messages.error(
-            request,
-            'This exam cannot be started.'
-        )
-
-        return redirect(
-            'teacher_exam_monitor',
-            exam_id=exam.id,
-        )
-
-    participants = ConductedExamParticipant.objects.filter(
-        exam=exam,
-        status='joined',
-    )
-
-    if not participants.exists():
-
-        messages.error(
-            request,
-            'At least one student must join before starting the exam.'
-        )
-
-        return redirect(
-            'teacher_exam_monitor',
-            exam_id=exam.id,
-        )
-
-    started_at = timezone.now()
-
-    ends_at = started_at + timedelta(
-        minutes=exam.duration_minutes
-    )
-
-    with transaction.atomic():
-
+        return redirect('teacher_exam_monitor', exam_id=exam_id)
+    exam = _owned_exam_for_update(request, exam_id)
+    participants = exam.participants.filter(status='joined')
+    if exam.status != 'waiting' or not 1 <= exam.duration_minutes <= 2**31 - 1:
+        messages.error(request, 'This exam cannot be started.')
+    elif not participants.exists():
+        messages.error(request, 'At least one student must join before starting the exam.')
+    else:
+        exam.started_at = timezone.now()
+        exam.ends_at = exam.started_at + timedelta(minutes=exam.duration_minutes)
         exam.status = 'ongoing'
-        exam.started_at = started_at
-        exam.ends_at = ends_at
+        exam.save(update_fields=['status', 'started_at', 'ends_at', 'updated_at'])
+        participants.update(status='ongoing', started_at=exam.started_at, updated_at=exam.started_at)
+        messages.success(request, 'Exam has started successfully.')
+    return redirect('teacher_exam_monitor', exam_id=exam_id)
 
-        exam.save(
-            update_fields=[
-                'status',
-                'started_at',
-                'ends_at',
-                'updated_at',
-            ]
-        )
-
-        participants.update(
-            status='ongoing',
-            started_at=started_at,
-            updated_at=started_at,
-        )
-
-    messages.success(
-        request,
-        'Exam has started successfully.'
-    )
-
-    return redirect(
-        'teacher_exam_monitor',
-        exam_id=exam.id,
-    )
 
 @role_required('teacher')
 def end_exam(request, exam_id):
+    if request.method == 'POST':
+        try:
+            finish_conducted_exam(exam_id, request.user.pk)
+        except ConductedExam.DoesNotExist as exc:
+            raise Http404 from exc
+        except ExamStateError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, 'Exam has been completed successfully.')
+    return redirect('teacher_exam_monitor', exam_id=exam_id)
 
-    if request.method != 'POST':
-        return redirect(
-            'teacher_exam_monitor',
-            exam_id=exam_id,
-        )
-
-    exam = get_object_or_404(
-        ConductedExam,
-        pk=exam_id,
-        teacher=request.user,
-    )
-
-    # ---------------------------------------------------------
-    # EXAM MUST BE ONGOING
-    # ---------------------------------------------------------
-
-    if exam.status != 'ongoing':
-
-        messages.error(
-            request,
-            'This exam is not currently ongoing.'
-        )
-
-        return redirect(
-            'teacher_exam_monitor',
-            exam_id=exam.id,
-        )
-
-    now = timezone.now()
-
-    # ---------------------------------------------------------
-    # GET ONGOING PARTICIPANTS
-    # ---------------------------------------------------------
-
-    participants = ConductedExamParticipant.objects.filter(
-        exam=exam,
-        status='ongoing',
-    )
-
-    # ---------------------------------------------------------
-    # SUBMIT ONGOING STUDENTS
-    # ---------------------------------------------------------
-
-    for participant in participants:
-
-        exam_questions = exam.exam_questions.select_related(
-            'question'
-        ).order_by('question_order')
-
-        total_score = 0
-        total_marks = 0
-
-        for exam_question in exam_questions:
-
-            total_marks += exam_question.marks
-
-            answer = ConductedExamAnswer.objects.filter(
-                participant=participant,
-                exam_question=exam_question,
-            ).first()
-
-            if answer is None:
-                continue
-
-            selected_option = answer.selected_option
-
-            if not selected_option:
-
-                answer.is_correct = None
-                answer.marks_obtained = 0
-
-                answer.save(
-                    update_fields=[
-                        'is_correct',
-                        'marks_obtained',
-                        'updated_at',
-                    ]
-                )
-
-                continue
-
-            correct_option = (
-                exam_question.question.correct_option
-            )
-
-            # -------------------------------------------------
-            # CORRECT ANSWER
-            # -------------------------------------------------
-
-            if selected_option == correct_option:
-
-                answer.is_correct = True
-
-                answer.marks_obtained = (
-                    exam_question.marks
-                )
-
-                total_score += (
-                    exam_question.marks
-                )
-
-            # -------------------------------------------------
-            # WRONG ANSWER
-            # -------------------------------------------------
-
-            else:
-
-                answer.is_correct = False
-
-                if exam.negative_marking_enabled:
-
-                    answer.marks_obtained = (
-                        -exam.negative_marks
-                    )
-
-                    total_score -= (
-                        exam.negative_marks
-                    )
-
-                else:
-
-                    answer.marks_obtained = 0
-
-            answer.save(
-                update_fields=[
-                    'is_correct',
-                    'marks_obtained',
-                    'updated_at',
-                ]
-            )
-
-        # -----------------------------------------------------
-        # MARK PARTICIPANT AS AUTO SUBMITTED
-        # -----------------------------------------------------
-
-        participant.score = total_score
-
-        participant.total_marks = total_marks
-
-        participant.status = 'auto_submitted'
-
-        participant.submitted_at = now
-
-        participant.save(
-            update_fields=[
-                'score',
-                'total_marks',
-                'status',
-                'submitted_at',
-                'updated_at',
-            ]
-        )
-
-        from results.services import get_or_create_conducted_result
-
-        get_or_create_conducted_result(
-            participant
-        )
-
-    # ---------------------------------------------------------
-    # COMPLETE EXAM
-    # ---------------------------------------------------------
-
-    exam.status = 'completed'
-
-    exam.save(
-        update_fields=[
-            'status',
-            'updated_at',
-        ]
-    )
-
-    messages.success(
-        request,
-        'Exam has been completed successfully.'
-    )
-
-    return redirect(
-        'teacher_exam_monitor',
-        exam_id=exam.id,
-    )
-
-@role_required('student')
-def exam_timer_status(request, exam_id):
-
-    participant = ConductedExamParticipant.objects.filter(
-        exam_id=exam_id,
-        student=request.user,
-        status='ongoing',
-    ).select_related('exam').first()
-
-    if participant is None:
-
-        return JsonResponse(
-            {
-                'success': False,
-                'error': 'Exam is not active.'
-            },
-            status=403
-        )
-
-
-    exam = participant.exam
-
-
-    # ---------------------------------------------------------
-    # EXAM MUST BE ONGOING
-    # ---------------------------------------------------------
-
-    if exam.status != 'ongoing':
-
-        return JsonResponse(
-            {
-                'success': False,
-                'error': 'Exam is not ongoing.'
-            },
-            status=400
-        )
-
-
-    # ---------------------------------------------------------
-    # EXAM END TIME MUST EXIST
-    # ---------------------------------------------------------
-
-    if exam.ends_at is None:
-
-        return JsonResponse(
-            {
-                'success': False,
-                'error': 'Exam end time is not available.'
-            },
-            status=400
-        )
-
-
-    # ---------------------------------------------------------
-    # CALCULATE REMAINING TIME
-    # ---------------------------------------------------------
-
-    now = timezone.now()
-
-    remaining_seconds = int(
-        (exam.ends_at - now).total_seconds()
-    )
-
-
-    # ---------------------------------------------------------
-    # EXAM TIME EXPIRED
-    # ---------------------------------------------------------
-
-    if remaining_seconds <= 0:
-
-        return JsonResponse(
-            {
-                'success': True,
-                'expired': True,
-                'remaining_seconds': 0,
-            }
-        )
-
-
-    # ---------------------------------------------------------
-    # TIME STILL REMAINING
-    # ---------------------------------------------------------
-
-    return JsonResponse(
-        {
-            'success': True,
-            'expired': False,
-            'remaining_seconds': remaining_seconds,
-        }
-    )
 
 @role_required('teacher')
 def previous_conducted_exams(request):
@@ -1302,7 +468,6 @@ def previous_exam_pdf(request, exam_id):
     total_students = report['total_students']
     total_questions = report['total_questions']
     total_possible_marks = report['total_possible_marks']
-    correct_counts = report['correct_counts']
 
     # =========================================================
     # BRAND COLORS / PDF RESPONSE
@@ -1557,13 +722,9 @@ def previous_exam_pdf(request, exam_id):
         student = participant.student
         student_name = student.get_full_name() or student.username
 
-        correct = correct_counts.get(participant.pk, 0)
-        accuracy = (
-            f'{correct / total_questions * 100:.2f}%'
-            if total_questions
-            else 'N/A'
-        )
-
+        accuracy = f"{item['accuracy']:.2f}%" if item['accuracy'] is not None else 'N/A'
+        score_percentage = (f"{item['score_percentage']:.2f}%"
+                            if item['score_percentage'] is not None else 'N/A')
         score = participant.score or Decimal('0')
         marks = participant.total_marks or Decimal('0')
         student_paragraph = Paragraph(
@@ -1587,7 +748,7 @@ def previous_exam_pdf(request, exam_id):
         )
         score_paragraph = Paragraph(
             f'<b>{score:.2f}</b><br/>'
-            f'<font color="#78716C">/ {marks:.2f}</font>',
+            f'<font color="#78716C">/ {marks:.2f}</font><br/>{score_percentage}',
             normal_style,
         )
 
@@ -1666,7 +827,7 @@ def previous_exam_pdf(request, exam_id):
         'completion time. Only finalized submissions with valid '
         'start and submission times are ranked. '
         'Accuracy is correct answers divided by total exam questions. '
-        'Scores include the configured negative marking. '
+        'Score percentages are marks earned / total marks, including penalties. '
         'Violation counts are based on recorded exam security events.'
     )
     report_note = Table(

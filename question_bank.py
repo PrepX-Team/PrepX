@@ -3,7 +3,6 @@
 25 distinct questions per topic/level; answers are computed, not guessed. The
 bank is seeded into the database only when the operator runs seed_questions.py.
 """
-from fractions import Fraction
 
 TOPICS = {
     'QA': ('Average', 'Profit & Loss', 'Ratio & Proportion'),
@@ -43,7 +42,7 @@ def _average(level, k, kind):
         return _numeric(f'The average of {n} values is {avg}. A new value {x} is added. Find the new average.',
                         new, f'New average = ({n} × {avg} + {x}) / {n+1} = {new}.')
     if kind == 2:
-        x = avg + n*(k+1)
+        x = avg + (n-1)*(k+1)
         return _numeric(f'The average of {n} numbers is {avg}. If {x} is removed, find the average of the remaining {n-1} numbers.',
                         avg-(k+1), f'({n} × {avg} − {x}) / {n-1} = {avg-(k+1)}.')
     if kind == 3:
@@ -133,9 +132,12 @@ def _series(level, k, kind):
                         f'Terms are {start} + n(n+1); n=5 gives {ans}.', 2)
     start_letter = (level+k)%12
     step = 1+(k%3)
+    # Keep all six terms in A-Z. Distractors wrap within the alphabet.
+    start_letter = min(start_letter, 25 - 5*step)
     seq = [chr(65+start_letter+i*step) for i in range(5)]
-    ans = chr(65+start_letter+5*step)
-    wrong = [chr(65+start_letter+5*step+j) for j in (1,2,3)]
+    last = start_letter + 5*step
+    ans = chr(65+last)
+    wrong = [chr(65+(last+j)%26) for j in (1,2,3)]
     return _mcq(f'Find the next letter: {", ".join(seq)}, ?', ans, wrong,
                 f'Advance {step} letter(s) each time; next letter is {ans}.')
 
@@ -212,4 +214,10 @@ def generate_questions(subject, topic, level):
     texts = [q['question_text'] for q in questions]
     if len(texts) != len(set(texts)):
         raise ValueError(f'Duplicate questions in {subject}/{topic}/{level}')
+    for row in questions:
+        options = [row['option_' + letter].strip().casefold() for letter in 'abcd']
+        if (len(set(options)) != 4 or not all(options)
+                or row['correct_option'] not in ('A', 'B', 'C', 'D')
+                or not row['explanation'].strip()):
+            raise ValueError(f'Invalid question in {subject}/{topic}/{level}')
     return questions

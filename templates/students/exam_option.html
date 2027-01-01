@@ -1,0 +1,4 @@
+<label class="exam-option">
+    <input type="radio" name="question_{{ item.pk }}" value="{{ letter }}"{% if item.saved_option == letter %} checked{% endif %}>
+    <span><strong>{{ letter }}.</strong> {{ text }}</span>
+</label>

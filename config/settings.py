@@ -11,6 +11,8 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 import os
 from pathlib import Path
+import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 from django.contrib.messages import constants as messages
 
@@ -24,17 +26,21 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
+def env_bool(name, default=False):
+    value = os.getenv(name, str(default)).strip().lower()
+    if value not in {'1', 'true', 'yes', 'on', '0', 'false', 'no', 'off'}:
+        raise ImproperlyConfigured(f'{name} must be a boolean.')
+    return value in {'1', 'true', 'yes', 'on'}
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
+def env_list(name, default=''):
+    return [item.strip() for item in os.getenv(name, default).split(',') if item.strip()]
 
-ALLOWED_HOSTS = []
 
+SECRET_KEY = os.environ['DJANGO_SECRET_KEY']
+DEBUG = env_bool('DJANGO_DEBUG')
+ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1]' if DEBUG else '')
+CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
 
 # Application definition
 
@@ -68,11 +74,13 @@ AUTH_USER_MODEL = 'accounts.User'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'accounts.middleware.TeacherApprovalMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -88,6 +96,8 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'notifications.context_processors.notifications',
+                'accounts.context_processors.navigation',
             ],
         },
     },
@@ -99,8 +109,10 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+database_url = os.getenv('DATABASE_URL', '').strip()
 DATABASES = {
-    'default': {
+    'default': dj_database_url.parse(database_url, conn_max_age=60, conn_health_checks=True)
+    if database_url else {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
     }
@@ -144,26 +156,50 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 
-# Email
-# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
+STATIC_ROOT = Path(os.getenv('STATIC_ROOT') or BASE_DIR / 'staticfiles')
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage'},
+}
+# Resolve assets directly during development and in Django's test runner.
+WHITENOISE_USE_FINDERS = DEBUG
+WHITENOISE_AUTOREFRESH = DEBUG
 
-# MAILERS = {
-#     'default': {
-#         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-#     },
-# }
+# Django 6.1 mailers accept backend-specific keyword arguments in OPTIONS.
+smtp_backend = 'django.core.mail.backends.smtp.EmailBackend'
+mailer_backend = os.getenv(
+    'EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend' if DEBUG else smtp_backend
+)
+MAILERS = {'default': {'BACKEND': mailer_backend}}
+if mailer_backend == smtp_backend:
+    use_ssl = env_bool('EMAIL_USE_SSL')
+    use_tls = env_bool('EMAIL_USE_TLS', not use_ssl)
+    if use_tls and use_ssl:
+        raise ImproperlyConfigured('Select only one of EMAIL_USE_TLS and EMAIL_USE_SSL.')
+    MAILERS['default']['OPTIONS'] = {
+        'host': os.getenv('EMAIL_HOST', 'localhost'),
+        'port': int(os.getenv('EMAIL_PORT') or (465 if use_ssl else 587 if use_tls else 25)),
+        'username': os.getenv('EMAIL_HOST_USER', ''),
+        'password': os.getenv('EMAIL_HOST_PASSWORD', ''),
+        'use_tls': use_tls,
+        'use_ssl': use_ssl,
+        'timeout': int(os.getenv('EMAIL_TIMEOUT', '15')),
+    }
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'PrepX <noreply@localhost>')
 
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'role_redirect'
 LOGOUT_REDIRECT_URL = 'login'
 
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
-
 SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SECURE = False
-
-CSRF_COOKIE_SECURE = False
-
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_SSL_REDIRECT = not DEBUG and env_bool('SECURE_SSL_REDIRECT', True)
+SECURE_HSTS_SECONDS = 0 if DEBUG else int(os.getenv('SECURE_HSTS_SECONDS', '3600'))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG and env_bool('SECURE_HSTS_INCLUDE_SUBDOMAINS')
+SECURE_HSTS_PRELOAD = not DEBUG and env_bool('SECURE_HSTS_PRELOAD')
+if env_bool('DJANGO_TRUST_PROXY_SSL_HEADER'):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"

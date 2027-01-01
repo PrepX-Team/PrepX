@@ -1,0 +1,14 @@
+<dialog id="submitModal" class="exam-dialog" aria-labelledby="submitModalLabel" aria-describedby="submit-summary submit-caution">
+    <span class="section-kicker">FINAL REVIEW</span>
+    <h2 class="h4" id="submitModalLabel">Submit {{ assessment }}?</h2>
+    <p id="submit-summary" role="status"></p>
+    <div class="review-status mb-3">
+        <span>Time left <strong id="review-time" role="timer"></strong></span>
+        <span id="review-save" role="status"></span>
+    </div>
+    <p id="submit-caution" class="text-secondary">You cannot change your answers after submission. The timer is still running.</p>
+    <div class="d-flex flex-wrap justify-content-end gap-2">
+        <button type="button" class="btn btn-outline-secondary" id="btn-cancel-submit" autofocus>Keep reviewing</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm-submit">Submit {{ assessment }}</button>
+    </div>
+</dialog>

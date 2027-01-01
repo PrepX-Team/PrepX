@@ -1,3 +1,4 @@
+from math import ceil
 from django.utils import timezone
 
 from core.constants import DEFAULT_PRACTICE_DURATION_MINUTES
@@ -22,7 +23,7 @@ def get_remaining_seconds(attempt):
         deadline - timezone.now()
     ).total_seconds()
 
-    return max(0, int(remaining))
+    return max(0, ceil(remaining))
 
 
 def is_expired(attempt):

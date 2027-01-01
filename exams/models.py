@@ -68,6 +68,13 @@ class ExamAttempt(BaseModel):
     status = models.CharField(max_length=20,choices=STATUS_CHOICES,default="in_progress",)
 
     class Meta:
+        constraints = [
+            UniqueConstraint(
+                fields=['student', 'topic', 'test_number'],
+                condition=models.Q(status='in_progress', exam__isnull=True),
+                name='unique_active_practice_test',
+            ),
+        ]
         indexes = [
             models.Index(fields=["student"]),
             models.Index(fields=["topic"]),

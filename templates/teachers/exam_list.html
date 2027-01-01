@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %} | Manage exams{% endblock %}
+{% block content %}
+<header class="d-flex flex-wrap gap-3 align-items-center justify-content-between mb-4">
+    <div><span class="section-kicker">TEACHER WORKSPACE</span><h1 class="h3 mb-0">Manage exams</h1></div>
+    <a class="btn btn-primary" href="{% url 'teacher_create_exam' %}">Create exam</a>
+</header>
+<nav class="d-flex flex-wrap gap-2 mb-4" aria-label="Filter exams">
+    <a class="btn {% if not status %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{% url 'teacher_exam_list' %}">All</a>
+    {% for value, label, count in tabs %}
+    <a class="btn {% if status == value %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="?status={{ value }}">{{ label }} ({{ count }})</a>
+    {% endfor %}
+</nav>
+{% for exam in page_obj %}
+<article class="card p-4 mb-3">
+    <div class="d-flex justify-content-between gap-3 flex-wrap align-items-center">
+        <div>
+            <span class="section-kicker">{{ exam.get_status_display }}</span>
+            <h2 class="h5 mt-2">{{ exam.exam_name }}</h2>
+            <small class="text-secondary">{{ exam.duration_minutes }} minutes &middot; {{ exam.question_count }} question{{ exam.question_count|pluralize }} &middot; Updated {{ exam.updated_at|date:"j M Y" }}</small>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-3">
+        {% if exam.status == 'draft' %}
+            <a href="{% url 'teacher_edit_draft' exam.pk %}">Edit details</a>
+            <a class="btn btn-primary" href="{% url 'teacher_select_exam_questions' exam.pk %}">Resume setup</a>
+            {% if exam.question_count %}<a href="{% url 'teacher_review_exam' exam.pk %}">Review paper</a>{% endif %}
+            <form method="post" action="{% url 'teacher_delete_draft' exam.pk %}" onsubmit="return confirm('Permanently delete this draft? The question bank will be kept.')">
+                {% csrf_token %}<button class="btn btn-outline-danger btn-sm">Delete draft</button>
+            </form>
+        {% elif exam.status == 'completed' %}
+            <a class="btn btn-outline-primary" href="{% url 'teacher_previous_exam_monitor' exam.pk %}">View results</a>
+        {% else %}
+            <a class="btn btn-primary" href="{% url 'teacher_exam_monitor' exam.pk %}">{% if exam.status == 'waiting' %}Return to waiting room{% else %}Open live monitor{% endif %}</a>
+        {% endif %}
+        </div>
+    </div>
+</article>
+{% empty %}<div class="card p-4">No exams in this view. <a class="d-block mt-2" href="{% url 'teacher_create_exam' %}">Create an exam</a></div>{% endfor %}
+{% include 'partials/pagination.html' %}
+{% endblock %}

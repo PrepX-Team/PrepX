@@ -17,7 +17,7 @@ def role_required(*allowed_roles):
         @wraps(view_func)
         @login_required
         def wrapper(request, *args, **kwargs):
-            if request.user.role not in allowed_roles:
+            if request.user.approval_revoked or request.user.role not in allowed_roles:
                 html = render_to_string(
                     '403.html',
                     {},

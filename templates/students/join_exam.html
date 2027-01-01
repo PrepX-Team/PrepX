@@ -10,13 +10,21 @@
 
         <div class="col-md-6">
 
+            {% for active in active_exams %}
+                <div class="card p-3 mb-3">
+                    <strong>{{ active.exam_name }}</strong>
+                    <span>Ends {{ active.ends_at|date:"d M, g:i A" }}</span>
+                    <a class="btn btn-primary mt-2" href="{% url 'student_take_exam' active.pk %}">Resume exam</a>
+                </div>
+            {% endfor %}
+
             <div class="card shadow-sm">
 
                 <div class="card-body p-4">
 
-                    <h3 class="mb-2">
+                    <h1 class="h3 mb-2">
                         Join Exam
-                    </h3>
+                    </h1>
 
                     <p class="text-muted">
                         Enter the exam key provided by your teacher.

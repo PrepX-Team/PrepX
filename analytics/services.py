@@ -1,7 +1,9 @@
+from django.utils import timezone
 from exams.models import ExamAttempt, ExamAnswer
 
 from core.constants import (
     MIN_TOPIC_ATTEMPTS_FOR_ANALYTICS,
+    QUESTIONS_PER_TEST,
     TREND_THRESHOLD_PERCENT,
     TREND_WINDOW_SIZE,
 )
@@ -119,6 +121,7 @@ def topic_analytics(student):
 
         results.append({
             'topic': topic.name,
+            'topic_id': topic.pk,
             'attempts': attempt_count,
             'accuracy': round(average_accuracy, 2),
             'sufficient_data': (
@@ -216,17 +219,21 @@ def time_analytics(student):
     }
 
 
-def weak_strong_topics(student):
+def is_weak_topic(metric):
+    return metric["sufficient_data"] and metric["accuracy"] < 60
+
+
+def weak_strong_topics(student, metrics=None):
     topics = [
         topic
-        for topic in topic_analytics(student)
+        for topic in (metrics if metrics is not None else topic_analytics(student))
         if topic['sufficient_data']
     ]
 
     weak = [
         topic
         for topic in topics
-        if topic['accuracy'] < 60
+        if is_weak_topic(topic)
     ]
 
     strong = [
@@ -313,3 +320,30 @@ def trend(student):
             2,
         ),
     }
+
+
+def practice_charts(student, topics):
+    recent = list(_student_practice_attempts(student).filter(
+        score__isnull=False, end_time__isnull=False,
+    ).select_related('topic').order_by('-end_time', '-pk')[:12])
+    scores = [
+        {
+            'label': timezone.localtime(attempt.end_time).strftime('%d %b'),
+            'detail': f'{attempt.topic.name if attempt.topic_id else "Practice"} / Test {attempt.test_number}',
+            'value': attempt.score,
+        }
+        for attempt in reversed(recent)
+    ]
+    return [
+        {
+            'title': 'Score trend', 'kind': 'line', 'unit': 'marks',
+            'caption': f"Last {len(scores)} test{'s' if len(scores) != 1 else ''}, out of {QUESTIONS_PER_TEST} marks",
+            'maximum': QUESTIONS_PER_TEST, 'points': scores,
+        },
+        {
+            'title': 'Topic accuracy', 'kind': 'horizontal', 'unit': '%',
+            'caption': 'Average accuracy across completed practice tests',
+            'maximum': 100,
+            'points': [{'label': row['topic'], 'value': row['accuracy']} for row in topics],
+        },
+    ]

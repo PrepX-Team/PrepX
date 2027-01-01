@@ -1,0 +1,8 @@
+{% extends 'base.html' %}
+{% block title %} | Recommendations{% endblock %}
+{% block content %}
+<span class="section-kicker">STUDY PLAN</span>
+<h1 class="h3">Recommended practice</h1>
+<p class="text-secondary mb-4">Start with topics that need attention. Reach {{ threshold }}% accuracy to unlock the next level in each topic.</p>
+{% include 'recommendations/cards.html' %}
+{% endblock %}

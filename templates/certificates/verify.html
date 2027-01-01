@@ -4,10 +4,15 @@
 <div class="container py-5">
   <div class="card shadow-sm mx-auto" style="max-width: 700px;">
     <div class="card-body text-center p-4">
+      {% if certificate.is_revoked %}
+      <h1 class="h3 text-danger">Certificate Revoked</h1>
+      <p class="alert alert-danger">This certificate is no longer valid. Revoked on {{ certificate.revoked_at|date:'d F Y' }}.</p>
+      {% else %}
       <h1 class="h3">Certificate Verified</h1>
       <p>This PrepX certificate confirms completion of 10 topic practice tests.</p>
-      <h2 class="h4">{{ certificate.student.get_full_name|default:certificate.student.username }}</h2>
-      <p><strong>{{ certificate.topic.name }}</strong> — {{ certificate.topic.subject.name }}</p>
+      {% endif %}
+      <h2 class="h4">{{ certificate.recipient_name }}</h2>
+      <p><strong>{{ certificate.topic_name }}</strong> — {{ certificate.subject_name }}</p>
       <hr>
       <p>Completed: {{ certificate.completed_at|date:'d F Y' }}</p>
       <p class="small text-break">Certificate ID: {{ certificate.certificate_id }}</p>

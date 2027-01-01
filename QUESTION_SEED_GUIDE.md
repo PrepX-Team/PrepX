@@ -1,21 +1,27 @@
-# QA + LR practice-question bank
+# Practice question bank
 
-The project includes 6 topics (3 QA and 3 LR), 10 tests per topic, and a target of **25 approved/global/active questions per test**. Each practice attempt randomly draws **20 questions** from its level (see `core/constants.py`).
+The generator defines six topics. Each has ten levels with 25 deterministic questions per level. Practice selects 20 questions at random from the eligible pool.
 
-Run from the project directory, with your virtual environment active:
+| Subject | Topics |
+| --- | --- |
+| QA | Average, Profit & Loss, Ratio & Proportion |
+| LR | Blood Relations, Coding-Decoding, Number/Letter Series |
 
-```powershell
-python manage.py check
-python seed_questions.py
+## Import and verify
+
+Back up an existing database first. Run migrations and create an active superuser if needed. Use a single import process.
+
+```sh
 python manage.py test questions.test_seed_bank
+python manage.py seed_questions --dry-run
+python manage.py seed_questions
+python manage.py seed_questions --check --verbosity 2
 ```
 
-The seeder requires the six existing active topics and an active superuser; it **does not** create student attempts, results or certificates. It preserves existing questions and only fills levels with fewer than 25 eligible questions. It can be run again safely. The seed bank is deterministic and its correct options/explanations are calculated or based on explicit relationships.
+`python seed_questions.py` runs the same command and accepts the same options. A dry run uses a transaction and rolls back inserted rows. The read-only check requires no superuser and never creates catalog entries.
 
-Existing topic names:
-- QA: Average; Profit & Loss; Ratio & Proportion
-- LR: Blood Relations; Coding-Decoding; Number/Letter Series
+The importer reuses subject and topic names case-insensitively and creates missing entries. It stops if a required entry is inactive. Restore it deliberately in **Subjects & topics**. New rows are approved, active, global, and attributed to the first active superuser by primary key. Existing questions with the same topic, level, and text are left untouched, even if private, inactive, or edited. Rerunning the command fills missing prompts without replacing existing work.
 
-After seeding, students must complete Test 1 through Test 10 through the normal practice UI, unlocking the next test by meeting the configured accuracy threshold. Certificates are issued for genuine submitted practice tests, not by seeding questions.
+The check matches distinct eligible prompts against generated text, all four options, answer keys, and explanations. It requires at least 20 matching rows in each pool. Unrelated questions do not count toward this check. If a pool falls short, the import rolls back. Review the affected prompts and their status before retrying. Other eligible questions can still appear in practice. The check makes no claim about their correctness.
 
-**Before running:** keep a backup of `db.sqlite3`. The ZIP intentionally excludes your local database, `.env`, `.git`, and virtual environment.
+Tests check the generated keys, distinct options, numeric and letter series, catalog setup, repeat imports, rollback, and a ten-level student journey. Importing questions alone creates no attempts, results, or certificates.

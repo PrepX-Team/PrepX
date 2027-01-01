@@ -1,0 +1,7 @@
+{% if page_obj.has_other_pages %}
+<nav class="d-flex gap-3 justify-content-center align-items-center py-3" aria-label="Page navigation">
+    {% if page_obj.has_previous %}<a href="{% querystring page=page_obj.previous_page_number %}">Previous</a>{% endif %}
+    <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a href="{% querystring page=page_obj.next_page_number %}">Next</a>{% endif %}
+</nav>
+{% endif %}

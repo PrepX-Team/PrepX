@@ -31,6 +31,9 @@ urlpatterns = [
     path('results/', include('results.urls')),
     path('analytics/', include('analytics.urls')),
     path('certificates/', include('certificates.urls')),
+    path('feedback/', include('feedback.urls')),
+    path('notifications/', include('notifications.urls')),
+    path('recommendations/', include('recommendations.urls')),
 ]
 
 handler403 = 'accounts.views.custom_403'

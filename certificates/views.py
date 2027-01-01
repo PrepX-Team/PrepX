@@ -6,6 +6,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 
 from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.graphics.shapes import Drawing
@@ -26,13 +27,14 @@ def certificate_list(request):
     return render(request, 'certificates/list.html', {
         'certificates': Certificate.objects.filter(
             student=request.user
-        ).select_related('topic__subject'),
+        ),
     })
 
 
+@never_cache
 def certificate_verify(request, certificate_id):
     certificate = get_object_or_404(
-        Certificate.objects.select_related('student', 'topic__subject'),
+        Certificate,
         certificate_id=certificate_id,
     )
     return render(
@@ -53,6 +55,44 @@ def fitted_size(text, font, preferred, maximum_width, minimum=9):
     while size > minimum and stringWidth(text, font, size) > maximum_width:
         size -= 0.5
     return size
+
+
+def fitted_lines(text, font, preferred, width, height):
+    """Fit the entire value, splitting even a single long word when necessary."""
+    size = preferred
+    while size > 0:
+        lines = []
+        remaining = text
+        while remaining:
+            end = 0
+            used = 0
+            for char in remaining:
+                used += stringWidth(char, font, size)
+                if used > width:
+                    break
+                end += 1
+            if not end:
+                raise ValueError('Certificate field is narrower than one character.')
+            if end < len(remaining):
+                # Prefer word boundaries without wasting most of a line.
+                split = remaining.rfind(' ', end // 2, end)
+                if split > 0:
+                    end = split + 1
+            lines.append(remaining[:end])
+            remaining = remaining[end:]
+        if len(lines) * size * 1.12 <= height:
+            return lines, size
+        size -= 0.5
+    raise ValueError('Certificate text does not fit.')
+
+
+def centered_block(pdf, text, midpoint, preferred, width, height, color):
+    font = 'Times-Bold'
+    lines, size = fitted_lines(text, font, preferred, width, height)
+    baseline = midpoint + (len(lines) - 1) * size * 0.56 - size * 0.31
+    for line in lines:
+        centered_text(pdf, line.strip(), baseline, font, size, color)
+        baseline -= size * 1.12
 
 
 def draw_graduation_cap(pdf, x, y, scale, color):
@@ -107,17 +147,18 @@ def draw_qr(pdf, url, x, y, size=70):
 
 
 @role_required('student')
+@never_cache
 def certificate_pdf(request, certificate_id):
     certificate = get_object_or_404(
-        Certificate.objects.select_related('student', 'topic__subject'),
+        Certificate,
         certificate_id=certificate_id,
-        student=request.user,
+        student=request.user, is_revoked=False,
     )
 
     buffer = BytesIO()
     width, height = 842, 595
 
-    pdf = canvas.Canvas(buffer, pagesize=(width, height))
+    pdf = canvas.Canvas(buffer, pagesize=(width, height), invariant=1)
 
     black = HexColor('#201D1A')
     gold = HexColor('#B9893F')
@@ -194,68 +235,27 @@ def certificate_pdf(request, certificate_id):
         364, 'Helvetica', 8.5, muted
     )
 
-    # Student name
-    name = (
-        certificate.student.get_full_name().strip()
-        or certificate.student.username
-    )[:75]
-
-    name_size = fitted_size(
-        name, 'Times-Bold', 34, 570, minimum=12
-    )
-
+    centered_block(pdf, certificate.recipient_name, 330, 34, 704, 54, black)
     centered_text(
-        pdf, name, 325,
-        'Times-Bold', name_size, black
+        pdf, 'for successfully completing all ten practice tests in the topic',
+        289, 'Times-Roman', 12, black
     )
-
-    centered_text(
-        pdf,
-        'for successfully completing all ten practice tests in the topic',
-        294, 'Times-Roman', 12, black
-    )
-
-    # Topic highlight
     pdf.setFillColor(pale_gold)
     pdf.setStrokeColor(light_gold)
     pdf.setLineWidth(0.9)
-    pdf.roundRect(
-        258, 246, 326, 37,
-        5, fill=1, stroke=1
-    )
-
-    topic_name = certificate.topic.name[:85]
-    topic_size = fitted_size(
-        topic_name, 'Times-Bold', 23, 305, minimum=10
-    )
-
-    centered_text(
-        pdf, topic_name, 257,
-        'Times-Bold', topic_size, black
-    )
-
-    subject_text = (
-        'Subject: ' + certificate.topic.subject.name
-    )[:100]
-
-    subject_size = fitted_size(
-        subject_text, 'Times-Bold', 13, 550, minimum=9
-    )
-
-    centered_text(
-        pdf, subject_text, 226,
-        'Times-Bold', subject_size, black
-    )
+    pdf.roundRect(91, 239, 660, 42, 6, fill=1, stroke=1)
+    centered_block(pdf, certificate.topic_name, 260, 23, 636, 36, black)
+    centered_block(pdf, 'Subject: ' + certificate.subject_name, 223, 13, 700, 24, black)
 
     centered_text(
         pdf,
         'This certificate recognizes your consistent effort and',
-        205, 'Times-Roman', 11, muted
+        199, 'Times-Roman', 11, muted
     )
     centered_text(
         pdf,
         'commitment to improving your skills with PrepX.',
-        189, 'Times-Roman', 11, muted
+        184, 'Times-Roman', 11, muted
     )
 
     # Bottom information

@@ -2,7 +2,8 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.contrib import messages
 from django.views.decorators.http import require_POST
-import json
+from core.locking import exam_transaction
+from core.validation import integer, json_object
 
 from django.http import (
     JsonResponse,
@@ -25,11 +26,13 @@ from .services.practice import (
     PracticeError,
 )
 from .services.submission import (
+    locked_attempt,
     submit_practice_attempt,
     auto_finalize_if_expired,
     SubmissionError,
 )
 from core.constants import (
+    DEFAULT_PRACTICE_DURATION_MINUTES, UNLOCK_PERCENTAGE,
     MIN_TEST_NUMBER,
     MAX_TEST_NUMBER,
     QUESTIONS_PER_TEST,
@@ -48,13 +51,11 @@ def _get_owned_attempt_or_none(request, attempt_id):
 
 @role_required('student')
 @require_POST
+@exam_transaction
 def practice_answer_save(request, attempt_id):
-    attempt = _get_owned_attempt_or_none(
-        request,
-        attempt_id,
-    )
-
-    if attempt is None:
+    try:
+        attempt = locked_attempt(attempt_id, student=request.user, exam__isnull=True)
+    except ExamAttempt.DoesNotExist:
         return JsonResponse(
             {
                 'success': False,
@@ -75,14 +76,12 @@ def practice_answer_save(request, attempt_id):
         )
 
     try:
-        payload = json.loads(request.body)
-
-        question_id = int(payload.get('question_id'))
+        payload = json_object(request)
+        question_id = integer(payload.get('question_id'))
         selected_option = payload.get('selected_option')
         marked_for_review = payload.get('marked_for_review', False)
-        time_spent = int(payload.get('time_spent', 0))
-
-    except (TypeError, ValueError, json.JSONDecodeError):
+        time_spent = integer(payload.get('time_spent', 0), minimum=0, maximum=3600)
+    except ValueError:
         return JsonResponse(
             {
                 'success': False,
@@ -129,15 +128,6 @@ def practice_answer_save(request, attempt_id):
 
     # time_spent is an incremental number of seconds reported
     # since the previous save for this answer.
-    if not 0 <= time_spent <= 3600:
-        return JsonResponse(
-            {
-                'success': False,
-                'error': 'Invalid time value.',
-            },
-            status=400,
-        )
-
     if selected_option is not None:
         answer.selected_option = selected_option
 
@@ -294,6 +284,8 @@ def practice_instructions(request, topic_id, test_number):
             "topic": topic,
             "test_number": test_number,
             "questions_per_test": QUESTIONS_PER_TEST,
+            "duration": DEFAULT_PRACTICE_DURATION_MINUTES,
+            "unlock_percentage": UNLOCK_PERCENTAGE,
         },
     )
 
@@ -405,6 +397,7 @@ def practice_attempt(request, attempt_id):
             'log_security_event',
             args=[attempt.id],
         ),
+        'resultUrl': reverse('practice_result', args=[attempt.id]),
         'submitUrl': reverse(
             'practice_submit',
             args=[attempt.id],
@@ -533,6 +526,8 @@ def practice_result(request, attempt_id):
             'unanswered_count': unanswered_count,
             'time_taken': time_taken,
             'next_test_unlocked': next_test_unlocked,
+            'score_total': QUESTIONS_PER_TEST,
+            'unlock_percentage': UNLOCK_PERCENTAGE,
             'is_last_test': (
                 attempt.test_number == MAX_TEST_NUMBER
             ),

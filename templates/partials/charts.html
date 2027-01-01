@@ -1,0 +1,35 @@
+{% load static %}
+<div class="row g-3 mb-4">
+    {% for chart in charts %}
+    <div class="col-xl-6">
+        <section class="card chart-card h-100" aria-labelledby="chart-title-{{ forloop.counter }}">
+            <header>
+                <h2 class="h5 mb-1" id="chart-title-{{ forloop.counter }}">{{ chart.title }}</h2>
+                {% if chart.points %}<p class="small text-secondary mb-0">{{ chart.caption }}</p>{% endif %}
+            </header>
+            {% if chart.points %}
+            <div class="plot-scroll" hidden>
+                <div class="plot"><canvas data-chart="{{ forloop.counter0 }}" role="img" aria-label="{{ chart.title }}. {{ chart.caption }}. Values available below."></canvas></div>
+            </div>
+            <details open>
+                <summary>View chart data</summary>
+                <div class="table-responsive">
+                    <table class="table table-sm">
+                        <thead><tr><th scope="col">{{ chart.title }}</th><th scope="col" class="text-end">{{ chart.unit|capfirst }}</th></tr></thead>
+                        <tbody>{% for point in chart.points %}
+                            <tr><th scope="row">{{ point.label }}{% if point.detail %} &middot; {{ point.detail }}{% endif %}</th>
+                            <td class="text-end">{{ point.value|floatformat:"-2" }}{% if chart.unit == '%' %}%{% endif %}</td></tr>
+                        {% endfor %}</tbody>
+                    </table>
+                </div>
+            </details>
+            {% else %}
+            <p class="text-secondary my-4">No finalized data available for this chart.</p>
+            {% endif %}
+        </section>
+    </div>
+    {% endfor %}
+</div>
+{{ charts|json_script:"portal-chart-data" }}
+<script defer src="{% static 'vendor/chart.js-4.4.9/chart.umd.js' %}"></script>
+<script defer src="{% static 'js/charts.js' %}"></script>

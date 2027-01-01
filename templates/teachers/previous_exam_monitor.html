@@ -1,292 +1,30 @@
 {% extends 'base.html' %}
 
-{% block title %} - Previous Exam{% endblock %}
-
+{% block title %} | {{ exam.exam_name }} report{% endblock %}
 {% block content %}
-
-<div class="container-fluid">
-
-    <!-- HEADER -->
-
-    <div class="d-flex justify-content-between align-items-center mb-4">
-
-        <div>
-
-            <h4>
-                Exam Details
-            </h4>
-
-            <p class="text-muted mb-0">
-                {{ exam.exam_name }}
-            </p>
-
-        </div>
-
-        <div>
-
-            <a
-                href="{% url 'teacher_previous_conducted_exams' %}"
-                class="btn btn-outline-secondary"
-            >
-                <i class="bi bi-arrow-left"></i>
-                Previous Exams
-            </a>
-
-        </div>
-
+<div class="dashboard-page report-page">
+    <section class="analytics-banner mb-4">
+        <span class="section-kicker">EXAM REPORT &middot; COMPLETED</span>
+        <h1 class="h3 mb-2">{{ exam.exam_name }}</h1>
+        <p class="text-muted mb-0">Started {{ exam.started_at|date:"j M Y, g:i A"|default:"&mdash;" }} &middot;
+            {{ exam.duration_minutes }} minutes &middot; {{ exam.exam_questions.count }} questions &middot; {{ participants|length }} enrolled
+            {% if exam.exam_key %}&middot; Exam key {{ exam.exam_key }}{% endif %}</p>
+    </section>
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3"><div class="card analytics-metric p-3 h-100">
+            <h3>{{ summary.students }} <small>/ {{ participants|length }}</small></h3><span>Submitted</span>
+        </div></div>
+        <div class="col-6 col-lg-3"><div class="card analytics-metric p-3 h-100">
+            <h3>{% if leaderboard %}{{ summary.average_score|floatformat:"-2" }} <small>/ {{ possible_marks|floatformat:"-2" }}</small>{% else %}&mdash;{% endif %}</h3><span>Average score</span>
+        </div></div>
+        <div class="col-6 col-lg-3"><div class="card analytics-metric p-3 h-100">
+            <h3>{% if leaderboard %}{{ summary.highest_score|floatformat:"-2" }} <small>/ {{ possible_marks|floatformat:"-2" }}</small>{% else %}&mdash;{% endif %}</h3><span>Highest score</span>
+        </div></div>
+        <div class="col-6 col-lg-3"><div class="card analytics-metric p-3 h-100">
+            <h3>{% if leaderboard %}{{ summary.lowest_score|floatformat:"-2" }} <small>/ {{ possible_marks|floatformat:"-2" }}</small>{% else %}&mdash;{% endif %}</h3><span>Lowest score</span>
+        </div></div>
     </div>
-
-
-    <!-- EXAM INFORMATION -->
-
-    <div class="row g-4">
-
-        <!-- EXAM KEY -->
-
-        <div class="col-md-4">
-
-            <div class="card shadow-sm">
-
-                <div class="card-body text-center p-4">
-
-                    <div class="text-muted mb-2">
-                        Exam Key
-                    </div>
-
-                    <div class="display-6 fw-bold">
-                        {{ exam.exam_key }}
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-
-        <!-- STATUS -->
-
-        <div class="col-md-4">
-
-            <div class="card shadow-sm">
-
-                <div class="card-body p-4">
-
-                    <div class="text-muted">
-                        Status
-                    </div>
-
-                    <div class="mt-2">
-
-                        <span class="badge bg-secondary fs-6">
-                            Exam Completed
-                        </span>
-
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-
-        <!-- DURATION -->
-
-        <div class="col-md-4">
-
-            <div class="card shadow-sm">
-
-                <div class="card-body p-4">
-
-                    <div class="text-muted">
-                        Duration
-                    </div>
-
-                    <div class="fw-semibold fs-5 mt-2">
-                        {{ exam.duration_minutes }} minutes
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-    </div>
-
-
-    <!-- STATISTICS -->
-
-    <div class="row g-4 mt-1">
-
-        <div class="col-md-4">
-
-            <div class="card shadow-sm">
-
-                <div class="card-body">
-
-                    <div class="text-muted">
-                        Questions
-                    </div>
-
-                    <div class="fs-4 fw-bold">
-                        {{ exam.exam_questions.count }}
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-
-        <div class="col-md-4">
-
-            <div class="card shadow-sm">
-
-                <div class="card-body">
-
-                    <div class="text-muted">
-                        Students
-                    </div>
-
-                    <div class="fs-4 fw-bold">
-                        {{ participants|length }}
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-
-        <div class="col-md-4">
-
-            <div class="card shadow-sm">
-
-                <div class="card-body">
-
-                    <div class="text-muted">
-                        Started At
-                    </div>
-
-                    <div class="fw-semibold">
-
-                        {% if exam.started_at %}
-
-                            {{ exam.started_at|date:"d M Y, h:i A" }}
-
-                        {% else %}
-
-                            -
-
-                        {% endif %}
-
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-    </div>
-
-
-    <!-- RESULT SUMMARY -->
-
-    <div class="row g-3 mt-3">
-
-        <div class="col-md-3">
-
-            <div class="card shadow-sm h-100">
-
-                <div class="card-body">
-
-                    <div class="text-muted">
-                        Submitted Students
-                    </div>
-
-                    <div class="fs-4 fw-bold">
-                        {{ summary.students }}
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-
-        <div class="col-md-3">
-
-            <div class="card shadow-sm h-100">
-
-                <div class="card-body">
-
-                    <div class="text-muted">
-                        Average Score
-                    </div>
-
-                    <div class="fs-4 fw-bold">
-                        {{ summary.average_score }}
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-
-        <div class="col-md-3">
-
-            <div class="card shadow-sm h-100">
-
-                <div class="card-body">
-
-                    <div class="text-muted">
-                        Highest Score
-                    </div>
-
-                    <div class="fs-4 fw-bold">
-                        {{ summary.highest_score }}
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-
-        <div class="col-md-3">
-
-            <div class="card shadow-sm h-100">
-
-                <div class="card-body">
-
-                    <div class="text-muted">
-                        Lowest Score
-                    </div>
-
-                    <div class="fs-4 fw-bold">
-                        {{ summary.lowest_score }}
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
-
-    </div>
-
-
-    <!-- STUDENTS -->
-
+    {% include 'partials/charts.html' %}
     <div class="card shadow-sm mt-4">
 
         <div class="card-header">
@@ -322,6 +60,8 @@
 
                                 <th>Score</th>
 
+                                <th>Score %</th>
+                                <th>Accuracy</th>
                                 <th>Time Taken</th>
 
                                 <th>Violations</th>
@@ -424,6 +164,12 @@
 
                                     <td>
 
+                                        {% if item.score_percentage != None %}{{ item.score_percentage|floatformat:2 }}%{% else %}N/A{% endif %}
+                                    </td>
+                                    <td>
+                                        {% if item.accuracy != None %}{{ item.accuracy|floatformat:2 }}%{% else %}N/A{% endif %}
+                                    </td>
+                                    <td>
                                         {{ item.time_taken }}
 
                                     </td>
@@ -466,7 +212,7 @@
 
     <!-- ACTIONS -->
 
-    <div class="d-flex justify-content-end mt-4 mb-5">
+    <div class="d-flex flex-wrap gap-2 justify-content-end mt-4 mb-5">
 
         <a
             href="{% url 'teacher_previous_conducted_exams' %}"

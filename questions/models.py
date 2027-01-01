@@ -1,5 +1,4 @@
 from django.db import models
-from django.contrib.auth.models import User
 from subjects.models import Subject, Topic
 from core.models import BaseModel
 from django.conf import settings
@@ -32,6 +31,15 @@ class Question(BaseModel):
     ]
 
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
+
+    @classmethod
+    def available_to_teacher(cls, teacher):
+        return cls.objects.filter(
+            models.Q(is_global=True, status='approved') |
+            models.Q(is_global=False, created_by=teacher),
+            is_active=True, subject__is_active=True, topic__is_active=True,
+            topic__subject_id=models.F('subject_id'),
+        )
 
     def __str__(self):
         return self.question_text[:50]

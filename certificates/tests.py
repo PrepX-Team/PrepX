@@ -1,5 +1,8 @@
 from datetime import timedelta
+from django.core.exceptions import ValidationError
 from django.test import TestCase
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from .views import fitted_lines
 from django.urls import reverse
 from django.utils import timezone
 from accounts.models import User
@@ -55,6 +58,75 @@ class CertificateTests(TestCase):
         for number in range(1, 10):
             self.complete(number)
         self.assertIsNone(issue_if_eligible(self.student, self.topic))
+
+
+    def test_pdf_and_verification_use_original_identity(self):
+        self.student.first_name = 'Marina'
+        self.student.last_name = 'Taylor'
+        self.student.save()
+        for number in range(1, 11):
+            self.complete(number)
+        cert = self.student.certificates.get()
+        self.client.force_login(self.student)
+        url = reverse('certificate_pdf', args=[cert.certificate_id])
+        before = self.client.get(url).content
+        self.student.first_name = 'Changed'
+        self.student.save()
+        self.topic.name = 'Renamed'
+        self.topic.save()
+        self.subject.name = 'Updated'
+        self.subject.save()
+        self.assertEqual(self.client.get(url).content, before)
+        self.client.logout()
+        for value in (str(cert.certificate_id).upper(), str(cert.certificate_id).lower()):
+            response = self.client.get(f'/certificates/verify/{value}/')
+            for original in ('Marina Taylor', 'Certificate topic', 'Certificate subject'):
+                self.assertContains(response, original)
+        self.assertEqual(self.client.get('/certificates/verify/bad-id/').status_code, 404)
+        cert.recipient_name = 'Amended'
+        with self.assertRaises(ValidationError):
+            cert.save()
+
+    def test_revoked_certificate_stays_invalid_and_reason_is_private(self):
+        for number in range(1, 11):
+            self.complete(number)
+        cert = self.student.certificates.get()
+        self.assertEqual(cert.recipient_name, self.student.username)
+        self.client.force_login(User.objects.create_superuser('reviewer'))
+        response = self.client.post(reverse('admin:certificates_certificate_change', args=[cert.pk]), {
+            'is_revoked': 'on', 'revocation_reason': 'Internal review',
+        })
+        self.assertEqual(response.status_code, 302)
+        cert.refresh_from_db()
+        revoked_at = cert.revoked_at
+        self.assertIsNotNone(revoked_at)
+        self.client.logout()
+        check = self.client.get(reverse('certificate_verify', args=[str(cert.certificate_id).upper()]))
+        self.assertContains(check, 'Certificate Revoked')
+        self.assertNotContains(check, 'Certificate Verified')
+        self.assertNotContains(check, 'Internal review')
+        self.client.force_login(self.student)
+        self.assertNotContains(self.client.get(reverse('certificate_list')), 'Download PDF')
+        self.assertEqual(self.client.get(reverse('certificate_pdf', args=[cert.certificate_id])).status_code, 404)
+        cert.refresh_from_db()
+        self.assertEqual(cert.revoked_at, revoked_at)
+        self.assertTrue(cert.is_revoked)
+        cert.is_revoked = False
+        with self.assertRaises(ValidationError):
+            cert.save()
+
+    def test_long_labels_are_fitted_without_dropping_characters(self):
+        for text, preferred, width, height in (
+            ('W' * 150 + ' ' + 'M' * 150, 34, 704, 54),
+            ('W' * 100, 23, 636, 36),
+            ('Subject: ' + 'M' * 100, 13, 700, 24),
+        ):
+            lines, size = fitted_lines(text, 'Times-Bold', preferred, width, height)
+            self.assertEqual(''.join(lines), text)
+            self.assertLessEqual(len(lines) * size * 1.12, height)
+            self.assertGreaterEqual(size, 9)
+            for line in lines:
+                self.assertLessEqual(stringWidth(line, 'Times-Bold', size), width)
 
 
 class CertificateQRTests(TestCase):

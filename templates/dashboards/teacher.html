@@ -1,27 +1,33 @@
-{% extends 'base.html' %}
-
-{% block content %}
-
-<h4>
-    Welcome, {{ user.first_name|default:user.username }}
-</h4>
-
-<div class="row mt-3 g-3">
-
-    <div class="col-md-4">
-        <div class="card card-stat p-3 text-center">
-            <h3>{{ my_questions }}</h3>
-            <small>My Questions</small>
-        </div>
-    </div>
-
-    <div class="col-md-4">
-        <div class="card card-stat p-3 text-center">
-            <h3>{{ global_questions }}</h3>
-            <small>Global Questions</small>
-        </div>
-    </div>
-
+{% extends 'dashboards/workspace.html' %}
+{% block hero %}
+<h1 id="dashboard-title">Your exam <em>workspace</em></h1>
+<p>Build a paper, welcome students to the waiting room, or pick up a live exam.</p>
+<div class="hero-actions">
+    <a class="btn hero-button" href="{% url 'teacher_create_exam' %}">Create exam <i class="bi bi-plus-lg ms-2" aria-hidden="true"></i></a>
+    <a class="hero-text-link" href="{% url 'teacher_exam_list' %}">Manage exams <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i></a>
 </div>
-
+{% endblock %}
+{% block summary %}Your teaching overview{% endblock %}
+{% block metrics %}
+    {% include 'dashboards/metric.html' with label='My questions' value=my_questions icon='journal-text' color='amber' note='Available for exams' %}
+    {% include 'dashboards/metric.html' with label='Global questions' value=global_questions icon='globe2' color='violet' note='Approved for use' %}
+    {% include 'dashboards/metric.html' with label='Live exams' value=exam_counts.ongoing icon='broadcast' color='green' note='Currently running' %}
+    {% include 'dashboards/metric.html' with label='Completed exams' value=exam_counts.completed icon='clipboard-check' color='blue' note='Reports available' %}
+{% endblock %}
+{% block activity %}
+<div class="panel-heading"><h3 class="h5 m-0">Recent reports</h3><a href="{% url 'teacher_previous_conducted_exams' %}">All reports</a></div>
+{% for exam in recent_reports %}
+<a class="activity-item" href="{% url 'teacher_previous_exam_monitor' exam.pk %}">
+    <span><strong>{{ exam.exam_name }}</strong><small>{{ exam.submissions }} / {{ exam.enrolled }} submitted</small></span>
+    <small>{{ exam.updated_at|date:"j M" }}</small>
+</a>
+{% empty %}
+<p class="text-secondary">Your first report will appear when you close an exam.</p>
+<a href="{% url 'teacher_exam_list' %}">Go to exam management</a>
+{% endfor %}
+{% endblock %}
+{% block actions %}
+    {% include 'dashboards/action.html' with route='add_question' title='Add a question' icon='plus-square' color='practice' copy='Write a new multiple-choice question with an explanation.' cta='Open editor' %}
+    {% include 'dashboards/action.html' with route='teacher_exam_list' title='Resume an exam' icon='easel2' color='exam' copy='Return to a draft, waiting room, or live monitor.' cta='Find exam' %}
+    {% include 'dashboards/action.html' with route='subject_list' title='Organize topics' icon='journal-bookmark' color='results' copy='Update subjects and choose which topics are available.' cta='View catalog' %}
 {% endblock %}

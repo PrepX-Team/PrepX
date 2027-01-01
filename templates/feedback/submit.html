@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %} · Submit feedback{% endblock %}
+{% block content %}
+<div class="portal-narrow mx-auto">
+    <a href="{% url 'feedback_list' %}">← My feedback</a>
+    <section class="card p-4 mt-3">
+        <span class="section-kicker">STUDENT SUPPORT</span>
+        <h1 class="h3 mt-2">Submit feedback</h1>
+        {% if form.question.value %}
+            <p class="alert alert-info">Reporting question #{{ form.question.value }}{% if form.result.value %} from result #{{ form.result.value }}{% endif %}. The reviewer will see the question you received.</p>
+        {% elif form.result.value %}
+            <p>Linked to result #{{ form.result.value }}.</p>
+        {% else %}
+            <p class="text-secondary">To report a specific question, open <a href="{% url 'result_list' %}">My results</a> and choose Report question.</p>
+        {% endif %}
+        <form method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <p class="small text-secondary">Teachers and administrators can review your message. Please leave out passwords and exam keys.</p>
+            <button class="btn btn-primary">Submit feedback</button>
+        </form>
+    </section>
+</div>
+{% endblock %}
